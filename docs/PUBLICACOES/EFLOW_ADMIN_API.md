@@ -37,6 +37,19 @@ falha descoberta após a preservação do arquivo também retorna a coleta criad
 com `situacao=FALHOU`, `codigo_erro` e `mensagem_erro`. Erros de transporte,
 extensão ou tamanho que impedem criar o snapshot retornam `400`.
 
+O arquivo e o evento de início são gravados juntos. Normalização, dois perfis,
+totais e evento de conclusão também são atômicos. Se o processamento falhar,
+o arquivo e o início permanecem preservados, mas não ficam linhas, resultados
+ou totais de uma transação desfeita. O estado `FALHOU` e seu evento são gravados
+juntos, a partir do estado recarregado do banco, não de atributos Python que
+tenham sido modificados antes do rollback.
+
+Se o próprio armazenamento/auditoria estiver indisponível, a importação pode
+retornar erro de servidor em vez de um snapshot terminal. Não inferir sucesso,
+rollback completo ou autorização para retry automático desse erro. Um início
+já confirmado pode permanecer `EM_PROCESSAMENTO`; sua reconciliação operacional
+continua pendente, sem novo procedimento automático nesta etapa.
+
 O multipart deve conter `arquivo`, `ano_vigencia_inicio` e
 `mes_vigencia_inicio`; `vigencia_retroativa` é opcional. O primeiro snapshot
 conhecido usa `2024`, `1` e `vigencia_retroativa=true`. Uma
@@ -136,3 +149,6 @@ O comando usa o mesmo serviço da API e registra o ator técnico
 
 `gerar_resultados_eflow` cria somente perfis ausentes para snapshots antigos;
 resultados existentes não são recalculados nem sobrescritos.
+Cada reconciliação de uma coleta grava os perfis ausentes e seu evento na mesma
+transação; falha de auditoria desfaz somente essa tentativa. Repetir a operação
+quando os perfis já existem não cria novos resultados ou eventos artificiais.

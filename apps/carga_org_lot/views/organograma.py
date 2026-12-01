@@ -130,6 +130,7 @@ class ItemOrganogramaViewSet(
             queryset = queryset.filter(idpai_id=int(pai))
         return queryset
 
+    @transaction.atomic
     def perform_create(self, serializer):
         super().perform_create(serializer)
         item = serializer.instance
@@ -141,6 +142,7 @@ class ItemOrganogramaViewSet(
             details={"item": self._item_snapshot(item)},
         )
 
+    @transaction.atomic
     def perform_update(self, serializer):
         before = self._item_snapshot(serializer.instance)
         super().perform_update(serializer)

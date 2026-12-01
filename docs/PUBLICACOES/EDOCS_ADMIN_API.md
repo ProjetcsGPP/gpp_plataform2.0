@@ -20,6 +20,7 @@ A API usa a sessão compartilhada da plataforma no cookie
 | Solicitar coleta | `solicitar_coleta_patriarcas_edocs` |
 | Listar/consultar divergências | `view_divergenciapatriarcaedocs` |
 | Decidir divergência | `revisar_patriarcas_edocs` |
+| Incluir novos patriarcas em lote | `revisar_patriarcas_edocs` |
 | Listar/consultar auditoria | `view_eventoauditoriapatriarcaedocs` |
 | Listar/consultar coletas mensais | `view_coletamensaledocs` |
 | Solicitar coleta mensal | `solicitar_coleta_mensal_edocs` |
@@ -45,6 +46,7 @@ da plataforma. Nenhum endpoint verifica o nome de uma role.
 | `GET /coletas/` | Lista execuções de consulta ao catálogo remoto. |
 | `GET /coletas/{uuid}/` | Consulta uma execução. |
 | `POST /coletas/` | Consulta o E-Docs e persiste comparação, divergências e auditoria. |
+| `POST /coletas/{uuid}/incluir-novos/` | Inclui, por decisão explícita, todos os patriarcas novos pendentes dessa coleta. |
 | `GET /divergencias/` | Lista divergências detectadas. |
 | `GET /divergencias/{id}/` | Consulta evidências e decisões permitidas. |
 | `POST /divergencias/{id}/decidir/` | Aplica decisão explícita ao catálogo definitivo. |
@@ -220,6 +222,78 @@ recurso é bem-sucedida mesmo quando a integração termina em `FALHOU`; nesse
 caso `situacao`, `codigo_erro` e `mensagem_erro` descrevem o resultado seguro.
 
 A coleta nunca altera automaticamente o catálogo definitivo.
+
+Início e auditoria são atômicos, sem manter a transação aberta na chamada
+externa. Se a comparação for desfeita, o registro de falha recarrega o estado
+do banco: contagens/hash e observações da transação anulada não são salvos.
+Estado de falha e evento também são atômicos. Se a própria auditoria continuar
+indisponível, pode haver erro de servidor e um início `EM_EXECUCAO` preservado;
+isso não comprova sucesso nem autoriza retry automático.
+
+### Inclusão em lote dos patriarcas novos
+
+Para evitar decisões uma a uma na implantação, enviar:
+
+```http
+POST /api/pub-institucional/coletas/{uuid}/incluir-novos/
+Content-Type: application/json
+```
+
+```json
+{
+  "justificativa": "Patriarcas conferidos e aprovados pelo gestor.",
+  "coletar_detalhes": false
+}
+```
+
+Permissão técnica: **`revisar_patriarcas_edocs`**, a mesma da decisão individual.
+Não exige novo perfil, capability ou seed. A chamada não consulta novamente
+a API externa: usa as evidências já validadas da coleta concluída escolhida.
+
+- `justificativa` é obrigatória, não pode conter somente espaços e corresponde
+  ao comentário da decisão. O texto é preservado **em cada divergência e evento**.
+- `coletar_detalhes` é opcional: omitido ou nulo equivale a `false` para novas
+  inclusões. O lote não obriga selecionar todos para futuras coletas.
+- UUID E-Docs, nome, sigla e tipo/descrição do agente são mantidos conforme a
+  observação validada, sem dispensar campos obrigatórios nem criar IDs fictícios.
+  Código IBGE continua opcional no patriarca e é mantido pelo fluxo próprio;
+  a inclusão não transforma todo patriarca em município nem preenche IBGE por palpite.
+- Somente `NOVO/PENDENTE` da coleta informada entra no lote. Alterações,
+  ausências e decisões anteriores `MANTER` não são aplicadas ou sobrescritas.
+- A operação reutiliza a decisão individual `ADICIONAR`: ator IAM, justificativa,
+  obsolescência, evento `CATALOGO_INCLUIDO` e aviso WebSocket por item.
+- **Tudo ou nada:** conflito/falha em qualquer item desfaz todas as inclusões,
+  decisões e eventos dessa tentativa. Avisos e log resumido do lote só saem
+  após commit. Justificativa não é copiada para o log operacional.
+
+Resposta `200` (IDs abaixo são ilustrativos):
+
+```json
+{
+  "coleta_id": "00000000-0000-0000-0000-000000000001",
+  "quantidade_incluidos": 2,
+  "patriarcas_ids": [10, 11],
+  "divergencias_ids": [20, 21]
+}
+```
+
+`400`: entrada inválida/justificativa ausente; `404`: coleta inexistente após
+autorização; `409 conflito_catalogo_edocs`: coleta não concluída, nenhum novo
+pendente ou divergência obsoleta/conflitante. Repetir um lote já concluído sem
+novos pendentes retorna `409`, sem duplicar cadastros ou auditoria.
+`401/403/503` do IAM seguem o contrato compartilhado, sem execução do lote.
+
+O frontend pode oferecer a ação para uma coleta escolhida quando existir
+`NOVO/PENDENTE` com ação individual `decidir`, além da permissão técnica.
+Antes de enviar, apresentar quantidade/nomes e solicitar a justificativa.
+Após `200`, revalidar patriarcas, divergências e auditoria; após `409`, atualizar
+a lista e exibir o conflito, sem repetir automaticamente. A seleção não depende
+da página visível: o backend processa todos os elegíveis **da coleta escolhida**.
+As contagens da coleta são a fotografia da comparação original, não um contador
+atual de decisões pendentes. Para habilitar a ação, consultar divergências com
+`coleta_id`, `comparacao=NOVO` e `situacao=PENDENTE`, não apenas
+`quantidade_pendentes` da coleta.
+Não há alteração no frontend neste incremento.
 
 ### Solicitação de coleta mensal
 

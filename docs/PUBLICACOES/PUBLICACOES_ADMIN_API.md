@@ -55,6 +55,14 @@ aplicado às linhas normalizadas antes do cálculo de totais, Top 5 e
 percentuais. No E-Docs, a visão somente pode usar patriarcas presentes na
 revisão bem-sucedida selecionada.
 
+A manutenção de uma visão grava configuração, vínculos e autoria na mesma
+transação. PATCH sem `patriarcas_ids` preserva a seleção; lista explicitamente
+vazia em escopo `PERSONALIZADO` retorna `400` sem alteração. A autoria inicial
+da configuração e dos vínculos retidos é preservada; vínculos novos recebem
+o ator IAM atual. Campos de autoria e versão não são definidos pelo cliente.
+Isso não equivale a um histórico append-only de todas as mudanças da visão;
+ver [evidências e pendências E5](../SHARED/BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
+
 ## 4. Escolha temporal das fontes
 
 - E-Docs: revisão bem-sucedida de maior número da própria competência;
@@ -76,6 +84,51 @@ seção. Publicar exige justificativa e `versao_registro`; valor desatualizado
 retorna conflito. Uma versão publicada não aceita recálculo. A substituição
 cria novo rascunho na mesma série e somente marca a anterior como substituída
 quando a nova versão é efetivamente publicada.
+
+O `POST publicacoes/{uuid}/publicar/` exige os dois campos:
+
+```json
+{
+  "justificativa": "Competência conferida e aprovada.",
+  "versao_registro": 4
+}
+```
+
+O cliente envia a versão obtida na última leitura; o servidor não a preenche
+automaticamente. Campo ausente/inválido ou justificativa vazia retorna `400`;
+versão desatualizada retorna `409` com `CONCORRENCIA_PUBLICACAO`, sem gravação.
+Na revogação, a justificativa continua obrigatória e `versao_registro` não é
+obrigatório nem passa a ser usado como controle de concorrência.
+
+Repetir a inclusão de seção com a mesma ordem retorna `409`, código
+`ORDEM_SECAO_OCUPADA`. Repetir a abertura de substituição retorna `409`, código
+`SUBSTITUICAO_JA_INICIADA`; utilizar o rascunho substituto já criado.
+`acoes_disponiveis` deixa de oferecer `substituir` nesse caso. Essas validações
+são feitas sob lock da publicação, inclusive entre transações concorrentes,
+sem transformar uma violação de unicidade em erro interno de banco.
+
+Inclusão de seção registra evento `ALTERADA`, com ID da seção, visão, fonte,
+coleta e ordem. Todas as oito mutações editoriais mantêm dados e histórico na
+mesma transação. Falha de cálculo/auditoria desfaz a operação inteira, incluindo
+seções já calculadas e a troca entre versão vigente/substituta. Ao concluir a
+substituição, o registro anterior recebe autoria/data de atualização e incremento
+de `versao_registro`; conteúdo e hashes congelados não são alterados. Criador e
+publicador originais permanecem preservados.
+
+Nas mutações editoriais, as consultas adicionais de permissão que compõem
+`acoes_disponiveis` são resolvidas antes de qualquer gravação. Se o IAM falhar
+nessa etapa, a resposta é `503` sem alteração local; não há consulta IAM extra
+após o commit apenas para montar essas ações. O resultado vale somente para
+aquela requisição e não substitui a guarda que autoriza a operação. Nova
+requisição sempre consulta novamente a autorização.
+Se uma dessas consultas confirmar negação da própria ação que seria executada,
+a mutação para com `403`, sem gravar; não basta ocultar seu botão. Negar uma
+ação auxiliar diferente apenas a retira da lista, sem exigir permissões extras
+para a operação já autorizada.
+
+Essas garantias não tornam a comunicação HTTP uma transação: em resposta
+perdida, consultar o estado antes de uma nova mutação. A matriz de evidências
+e os limites estão no [incremento editorial E5](../SHARED/BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
 
 ## 6. Mapa municipal congelado no resultado E-Docs
 

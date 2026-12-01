@@ -437,6 +437,22 @@ class SerializadorDecisaoDivergencia(serializers.Serializer):
     coletar_detalhes = serializers.BooleanField(required=False, allow_null=True)
 
 
+class SerializadorInclusaoLotePatriarcas(serializers.Serializer):
+    """Preserva a justificativa/comentário obrigatório da decisão individual."""
+
+    justificativa = serializers.CharField(trim_whitespace=True, allow_blank=False)
+    coletar_detalhes = serializers.BooleanField(required=False, allow_null=True)
+
+
+class SerializadorResultadoInclusaoLotePatriarcas(serializers.Serializer):
+    """Resumo canônico do lote, sem reproduzir a fonte remota no retorno."""
+
+    coleta_id = serializers.UUIDField(read_only=True)
+    quantidade_incluidos = serializers.IntegerField(read_only=True)
+    patriarcas_ids = serializers.ListField(child=serializers.IntegerField(), read_only=True)
+    divergencias_ids = serializers.ListField(child=serializers.IntegerField(), read_only=True)
+
+
 class SerializadorSelecaoColeta(serializers.Serializer):
     """Valida a seleção explícita para as demais coletas E-Docs."""
 
@@ -921,16 +937,17 @@ class SerializadorConfiguracaoVisaoPublicacao(serializers.ModelSerializer):
             getattr(self.instance, "perfil_calculo_eflow", ""),
         )
         escopo = atributos.get("escopo", getattr(self.instance, "escopo", None))
-        patriarcas = atributos.get("patriarcas", [])
+        if "patriarcas" in atributos:
+            tem_patriarcas = bool(atributos["patriarcas"])
+        else:
+            tem_patriarcas = bool(self.instance and self.instance.patriarcas.exists())
         if fonte == "EFLOW" and perfil not in PerfilCalculoEflow.values:
             raise serializers.ValidationError(
                 {"perfil_calculo_eflow": "Informe um perfil E-Flow válido."}
             )
         if fonte == "EDOCS":
             atributos["perfil_calculo_eflow"] = ""
-        if escopo == "PERSONALIZADO" and not (
-            patriarcas or (self.instance and self.instance.patriarcas.exists())
-        ):
+        if escopo == "PERSONALIZADO" and not tem_patriarcas:
             raise serializers.ValidationError(
                 {"patriarcas_ids": "Selecione ao menos um patriarca."}
             )
@@ -1029,7 +1046,7 @@ class SerializadorPublicacao(serializers.ModelSerializer):
             if "change_publicacao" in permissoes:
                 acoes.append("reabrir")
         if objeto.situacao == "PUBLICADA":
-            if "substituir_publicacao" in permissoes:
+            if "substituir_publicacao" in permissoes and not objeto.versoes_substitutas.exists():
                 acoes.append("substituir")
             if "revogar_publicacao" in permissoes:
                 acoes.append("revogar")
@@ -1058,3 +1075,9 @@ class SerializadorRemocaoSecaoPublicacao(serializers.Serializer):
 class SerializadorTransicaoPublicacao(serializers.Serializer):
     justificativa = serializers.CharField(trim_whitespace=True)
     versao_registro = serializers.IntegerField(min_value=1, required=False)
+
+
+class SerializadorSolicitacaoPublicacao(SerializadorTransicaoPublicacao):
+    """Publicar exige a versão lida pelo cliente, nunca a versão do servidor."""
+
+    versao_registro = serializers.IntegerField(min_value=1)

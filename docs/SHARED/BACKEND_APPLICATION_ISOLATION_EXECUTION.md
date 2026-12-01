@@ -491,6 +491,136 @@ não uma solução descartável por app. Delimitar explicitamente o mínimo de
 observabilidade para ativação; nem dispensar o gate nem exigir automaticamente
 o Monitor completo nesta fase. Banco e ativação continuam por último.
 
+### Incremento E5 — duas revisões reais (01/12/2026)
+
+Após autorização, o incremento anterior foi registrado no commit **local**
+`67df829`, sem push/tag/release. O novo ensaio compara esse commit B com o
+piloto A `b2b556b`; nenhum usa `v0.1.0` como revisão isolada anterior.
+Ver [matriz, manifests e limites](BACKEND_APPLICATION_ISOLATION_E5_COMPATIBILIDADE.md).
+
+Passaram **24 testes**: combinações IAM/domínios A/A, A/B, B/A, B/B;
+cookies próprios e revogação; retorno B → A de cada uma das quatro APIs
+sem reiniciar os demais processos; contrato de mensagens de processamento
+de Carga/Publicações nos dois sentidos, em Redis e workers reais, com `run`
+interceptado antes do negócio. Artefatos são fontes Python/requirements por
+commit com hashes verificados, usando o mesmo ambiente virtual. O executor
+não lê `.env` operacional, não copia segredos e só usa `test_gpp_plataform`.
+Flake8 passou, Pylint 10/10 e `manage.py check` passou. O CI de testes passa
+a buscar histórico completo, mas não foi executado remotamente.
+
+**Gate continua parcial:** A tem limitações conhecidas, inclusive o fechamento
+WebSocket `1013` incompatível com o transporte instalado. O retorno HTTP do
+ensaio não aprova A como rollback operacional. Não houve execução real do
+negócio nas tarefas, mudança de dependências, migração, troca de proxy em uso
+ou validação completa de DTO público preenchido. Elegibilidade das versões,
+contratos afetados por mudanças futuras e dados continuam exigindo aceite
+próprio. A diretriz de Monitor permanece a definida acima, sem instrumentação
+transversal antecipada.
+
+### Incremento E5 — efeitos autorizados e auditoria (01/12/2026)
+
+Revisão dos fluxos maduros começou pelos itens de organograma de Carga e
+pelas visões editoriais de Publicações. Foram reproduzidas e corrigidas
+gravações parciais diante de falha de auditoria/M2M, sobrescrita do criador
+de vínculos retidos e aceitação indevida de seleção personalizada vazia.
+O [relatório por operação](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md)
+separa as evidências das lacunas de histórico, concorrência e demais endpoints.
+
+A suíte ampliada também expôs contaminação do banco de testes: `CASCADE`
+não limpava tabelas em schemas independentes fora do `search_path`. O backend
+exclusivo de testes passou a incluí-las no flush, com guarda e três regressões.
+Não há mudança de engine operacional, modelo, migração ou ativação de perfil.
+Monitor e banco/cutover permanecem nas etapas acordadas.
+
+Validação: **537 testes aprovados** na regressão ampliada (um aviso conhecido
+de `fork` no ensaio de revogação); após ajuste final de data de auditoria,
+**66 aprovados** nos testes direcionados e fronteiras, sem somar os totais.
+`manage.py check`, Flake8 e diff passaram; Pylint 9,98/10 supera o limiar do
+projeto com avisos explicitados no relatório. OpenAPI validou sem erros e
+com nove avisos de nomes de enums. Não houve suíte completa ou CI remoto.
+
+### Incremento E5 — coletas e reconciliação E-Flow (01/12/2026)
+
+Segunda rodada de efeitos autorizados: solicitação e reencaminhamento E-Docs,
+conclusão de coleta mensal, upload E-Flow e reconciliador dos dois perfis.
+Os testes reproduziram e motivaram quatro correções em E-Flow: início com
+auditoria atômica, recarga do estado após rollback (sem salvar totais derivados
+de linhas desfeitas), transição de erro auditada atomicamente e transação
+própria na reconciliação de perfis, inclusive quando usada pelo comando.
+
+Não houve modificação em guardas/contratos IAM compartilhados, nomes de tarefa,
+DTO público, modelos ou migrações. A
+[matriz por operação](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md)
+distingue handlers/serviços com PostgreSQL real de transporte IAM/Redis
+simulado e preserva o gate parcial. Queda persistente de auditoria pode deixar
+um início E-Flow `EM_PROCESSAMENTO`; sua reconciliação operacional ainda precisa
+de contrato. Não foi criado retry automático ou recuperação silenciosa.
+
+Regressão ampliada: **558 testes aprovados**, incluindo **21 novos casos**
+de coletas. Flake8, Pylint 10/10 nos dois Python da rodada, check Django,
+diff e 55 links locais passaram. OpenAPI validou sem erros, com nove avisos
+de nomes de enums. Os totais anteriores são históricos e sobrepostos,
+não números para somar. Nenhum comando de importação/reconciliação foi
+executado na base operacional; não houve suíte completa ou CI remoto.
+
+### Incremento E5 — catálogo e inclusão em lote (01/12/2026)
+
+Retomada a revisão interrompida do catálogo: início e transição de falha
+agora são atômicos com auditoria, e contagens/hash desfeitos por rollback
+não são reaproveitados no registro de erro. Decisões individuais e manutenção
+manual tiveram efeitos/autoria/rollback verificados, sem aplicação silenciosa
+de dados remotos ao cadastro definitivo.
+
+Foi atendido o pedido de inclusão em lote dos patriarcas novos de uma coleta,
+mantendo justificativa/comentário obrigatório, permissão técnica existente e
+auditoria individual. Conflito ou falha em um item desfaz o lote inteiro.
+Ver [contrato](../PUBLICACOES/EDOCS_ADMIN_API.md) e
+[matriz de evidências](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
+
+A matriz dinâmica passa a **81 rotas mutáveis / 243 combinações IAM**; com
+25 casos novos de catálogo e 15 de lote, a rodada direcionada teve **283
+aprovações**. Valores 80/240 acima permanecem históricos. Não há modelo,
+migração, alteração IAM compartilhada, ativação, frontend ou escrita no banco
+operacional. Concorrência real e observabilidade permanecem nos gates próprios.
+
+Validação final: **605 aprovados**, incluindo 25 novos casos de catálogo e
+19 de lote; a matriz IAM mantém 81/243. A asserção antiga do mapa de permissões
+foi atualizada para exigir a nova ação com a permissão já existente. Flake8,
+check, diff e 58 links passaram; Pylint 9,99/10 com avisos legados explicitados.
+OpenAPI validou sem erros, com nove avisos de enums e cookie próprio na ação
+nova. Não se trata da suíte completa do repositório, CI remoto ou aprovação
+do gate operacional.
+
+### Incremento E5 — workflow editorial (01/12/2026)
+
+As oito mutações editoriais passaram a ter matriz explícita de efeitos,
+autoria, negativas IAM e rollback. Corrigidos evento ausente ao adicionar
+seção, ausência de versão obrigatória ao publicar, erros de unicidade na
+repetição de ordem/substituição e metadados de atualização da versão
+substituída. Não altera decisão funcional, modelos, migrações ou IAM
+compartilhado. `acoes_disponiveis` não oferece segunda substituição.
+Suas consultas IAM são resolvidas antes da gravação: foi reproduzido e corrigido
+um `503` tardio, que antes podia ocorrer depois de persistir a mutação. Decisões
+não são reutilizadas entre requisições; demais recursos ainda exigem revisão
+desse mesmo padrão, sem mudança do contrato IAM compartilhado.
+
+Três disputas usam duas transações reais no PostgreSQL de testes; falhas
+de auditoria/cálculo e erro SQL restauram o agregado. A fronteira pública foi
+exercitada após substituição/revogação real, sem consultar IAM nem recuperar
+versão revogada como vigente. Ver escopo, evidências e limitações na
+[matriz E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
+
+Municípios e demais mutações ainda exigem revisão própria. Histórico completo
+de visões, recuperação de estados órfãos em falha persistente de auditoria,
+Monitor e ativação permanecem pendentes; banco operacional fica em E6.
+
+Validação final desta rodada: **696 aprovados**, incluindo **91 novos casos
+editoriais**; rodada direcionada editorial/matriz IAM: **334 aprovados**.
+As contagens se sobrepõem. Flake8 aprovado; Pylint 9,98/10 com avisos legados
+de extensão/complexidade; check Django sem problemas, sem novas migrações no
+dry-run; OpenAPI zero erros/nove avisos de enums; diff e 66 links locais
+validados. Sem suíte completa do repositório, CI remoto ou aceite operacional.
+
 ## Gates transversais e parada segura
 
 **Revalidação consolidada antes do baseline de compatibilidade (01/12):**
@@ -501,8 +631,8 @@ vieram dos ensaios concorrentes de revogação; não houve travamento nesta
 execução, mas a adequação desse executor continua uma ressalva de testes,
 não uma garantia operacional. Flake8 dos Python pendentes, Pylint 10/10,
 `manage.py check`, 139 links locais e `git diff --check` passaram. Não houve
-suíte completa ou CI remoto. Esse estado será a base identificada para o
-próximo ensaio A/B, sem usar a tag monolítica `v0.1.0` como artefato anterior.
+suíte completa ou CI remoto. Esse estado foi registrado no commit local
+`67df829`, base B do ensaio acima; a tag monolítica `v0.1.0` não foi usada.
 
 - Qualquer mudança de contrato exige teste consumidor/provedor e da API
   pública, inclusive no caso de IAM indisponível.

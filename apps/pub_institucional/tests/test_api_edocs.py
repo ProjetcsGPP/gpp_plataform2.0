@@ -236,6 +236,7 @@ def test_mapas_de_permissao_nao_dependem_do_nome_da_role():
         "list": "view_coletapatriarcasedocs",
         "retrieve": "view_coletapatriarcasedocs",
         "create": "solicitar_coleta_patriarcas_edocs",
+        "incluir_novos": "revisar_patriarcas_edocs",
     }
     assert VisaoDivergenciaPatriarcaEdocs.mapa_permissoes["decidir"] == (
         "revisar_patriarcas_edocs"

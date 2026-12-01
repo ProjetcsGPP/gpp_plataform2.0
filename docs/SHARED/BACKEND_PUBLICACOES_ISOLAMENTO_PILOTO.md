@@ -265,6 +265,15 @@ não fecha os gates de ativação. A próxima sequência do backend é:
 
 ### Matriz de testes para o próximo gate
 
+Complemento editorial de 01/12: a [matriz E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md)
+agora detalha efeitos/auditoria/rollback das oito mutações editoriais. Há três
+disputas reais em duas transações PostgreSQL (publicar, abrir substituição e
+ordem de seção), além de rollback nas duas versões e consulta pública após
+revogação. Decisões IAM são simuladas nesses testes; não substituem os
+ensaios de transporte ou o restante da cobertura por endpoint. Contagens
+80/240 da matriz histórica abaixo foram sucedidas por 81/243 no incremento
+de inclusão em lote descrito adiante.
+
 | Cenário | Evidência/critério de aceite | Estado |
 | --- | --- | --- |
 | Beat único e workers exclusivos | Cada fila recebe apenas sua tarefa; parar Carga preserva mensagens até o retorno, sem bloquear Publicações; nenhum worker registra tarefas da outra app. | Ensaio sintético automatizado, Redis descartável. |
@@ -274,12 +283,36 @@ não fecha os gates de ativação. A próxima sequência do backend é:
 | Revogação durante tarefa externa | Parar antes de nova chamada externa; se resposta PRODEST já chegou, preservá-la e auditá-la; nenhuma conclusão posterior à revogação. | Testes de domínio existentes; repetir ponta a ponta por fila isolada. |
 | Autorização por objeto e escopo | IDs de outra app/usuário não dão acesso nem permitem alteração; auditar tentativa negada sem vazar dados. | **Parcial:** ID inexistente dá `404` após autorização e `403` antes da busca após revogação; preferência E-Flow fica isolada por ID lógico de dois gestores. Não existe regra geral de propriedade para o acervo compartilhado do gestor; faltam escopos específicos e auditoria por endpoint. |
 | Migração única e rollback | Rodar `migrate --plan`/`--check` no perfil IAM, proibir migração pelos perfis Carga/Publicações, comprovar backup e restauração antes do corte. | **Comprovado em ensaio descartável:** `migrate --check` no `test_gpp_plataform`; guardas `pre_migrate`; `pg_dump`/`pg_restore` com utilitários PostgreSQL 18, identidade do servidor conferida, migração 0016 → 0015 → 0016 e `migrate --check` no banco restaurado. O banco temporário foi removido; nenhum banco `gpp_ensaio_iso_%` permaneceu. Ainda falta procedimento operacional de backup/cutover e restauração da implantação real. |
-| Versões incompatíveis durante reinício individual | API e tarefas suportam sobreposição de versões prevista; rejeição explícita de contrato incompatível; rollback recupera o serviço sem reiniciar os demais. | **Parcial:** resposta IAM versão 2 foi recusada com `503`, sem fallback; reinício individual de processos já foi ensaiado. A tag `v0.1.0` não contém os perfis separados de Carga/Publicações, portanto não serve como binário anterior comparável para este piloto. Coexistência real, versão de tarefa e rollback binário seguem pendentes. |
+| Versões incompatíveis durante reinício individual | API e tarefas suportam sobreposição de versões prevista; rejeição explícita de contrato incompatível; rollback recupera o serviço sem reiniciar os demais. | **Parcial:** IAM v2 incompatível foi recusado com `503`. Em 01/12, a [matriz A/B](BACKEND_APPLICATION_ISOLATION_E5_COMPATIBILIDADE.md) exercitou os commits `b2b556b`/`67df829`, quatro combinações HTTP, retorno individual B → A e mensagens de processamento Carga/Publicações nos dois sentidos, interceptadas antes do negócio. Não comprova novos protocolos, efeitos persistentes, dependências distintas ou rollback de dados. A é histórico de ensaio, não destino operacional aprovado, inclusive pela limitação WebSocket `1013`. `v0.1.0` continua inadequada como revisão anterior do piloto separado. |
 | Observabilidade | Correlation ID atravessa proxy, IAM e app; métricas/logs por serviço e fila permitem distinguir `401/403/503/502`, latência e falha de worker. | **Parcial:** mesmo ID foi verificado do pedido via proxy TLS até o log IAM. Faltam métricas por serviço/fila, latência, alerta e rastreio sistemático de falhas. |
 
 O teste de filas usa `test_gpp_plataform`, Redis efêmero em loopback fora da
 porta operacional padrão e tarefas sintéticas. Não substitui uma validação de
 implantação nem autoriza ligar o perfil separado em operação.
+
+**Complemento de 01/12 — mutações autorizadas:** o primeiro incremento de
+efeitos/auditoria cobre CRUD de itens de organograma e criação/edição de
+visões editoriais, com falha injetada, autoria IAM e limites de objeto.
+Foram corrigidas gravações parciais, sobrescrita de criador e seleção
+personalizada vazia; também a limpeza de schemas independentes nos testes.
+Ver [matriz por operação e pendências](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
+As linhas acima continuam parciais: não se trata da certificação dos 80
+endpoints nem de histórico append-only completo das visões.
+
+Na segunda rodada de 01/12, a mesma matriz passou a registrar solicitação e
+reencaminhamento mensal, rollback da conclusão E-Docs, upload E-Flow e
+reconciliação de perfis. Falhas reproduzidas de auditoria/transações E-Flow
+foram corrigidas, sem alterar modelos, contratos IAM ou configurações em uso.
+Os testes adicionais incluem erro SQL real no banco exclusivo de testes,
+mas não comprovam queda de conexão, importação interrompida em processo real
+ou disponibilidade contínua do armazenamento de auditoria.
+
+Terceira rodada: catálogo/decisões e inclusão explícita em lote dos novos
+patriarcas da coleta, com justificativa obrigatória e auditoria por item.
+A rota adicional amplia a matriz dinâmica para **81 rotas / 243 combinações
+IAM**; 80/240 é a evidência histórica anterior. Os novos casos de catálogo e
+lote estão na [matriz por operação](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
+Não houve execução de lote no banco operacional nem implantação do frontend.
 
 **Incidente de segurança do ensaio:** um produtor Celery criado dentro do
 processo pytest recebeu o broker global do Django (`127.0.0.1:6379`), apesar

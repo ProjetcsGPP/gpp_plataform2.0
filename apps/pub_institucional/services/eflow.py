@@ -459,6 +459,7 @@ def calcular_indicadores_eflow_por_municipio(
     }
 
 
+@transaction.atomic
 def garantir_resultados_calculo_eflow(
     coleta: ColetaEflow,
     *,
@@ -518,7 +519,10 @@ def _evento(coleta, ator, tipo_evento, mensagem, metadados=None):
     )
 
 
+@transaction.atomic
 def _marcar_falha(coleta, ator, codigo, mensagem):
+    # Rollback SQL não restaura os atributos do objeto Python usado no cálculo.
+    coleta = ColetaEflow.objects.select_for_update().get(pk=coleta.pk)
     coleta.situacao = SituacaoColetaEflow.FALHOU
     coleta.concluida_em = timezone.now()
     coleta.codigo_erro = codigo
@@ -533,6 +537,7 @@ def _marcar_falha(coleta, ator, codigo, mensagem):
         "A importação do CSV E-Flow falhou.",
         {"codigo_erro": codigo},
     )
+    return coleta
 
 
 def importar_csv_eflow(
@@ -567,28 +572,29 @@ def importar_csv_eflow(
             "EXTENSAO_INVALIDA",
             "A coleta E-Flow aceita somente arquivo CSV.",
         )
-    coleta = ColetaEflow.objects.create(
-        arquivo_nome=nome_seguro,
-        arquivo_hash_sha256=hashlib.sha256(conteudo).hexdigest(),
-        arquivo_tamanho_bytes=len(conteudo),
-        arquivo_conteudo=conteudo,
-        iniciada_em=timezone.now(),
-        ano_vigencia_inicio=ano_vigencia_inicio,
-        mes_vigencia_inicio=mes_vigencia_inicio,
-        vigencia_retroativa=vigencia_retroativa,
-        **_valores_auditoria(ator),
-    )
-    _evento(
-        coleta,
-        ator,
-        TipoEventoAuditoriaEflow.COLETA_INICIADA,
-        "Importação do CSV E-Flow iniciada.",
-        {
-            "ano_vigencia_inicio": ano_vigencia_inicio,
-            "mes_vigencia_inicio": mes_vigencia_inicio,
-            "vigencia_retroativa": vigencia_retroativa,
-        },
-    )
+    with transaction.atomic():
+        coleta = ColetaEflow.objects.create(
+            arquivo_nome=nome_seguro,
+            arquivo_hash_sha256=hashlib.sha256(conteudo).hexdigest(),
+            arquivo_tamanho_bytes=len(conteudo),
+            arquivo_conteudo=conteudo,
+            iniciada_em=timezone.now(),
+            ano_vigencia_inicio=ano_vigencia_inicio,
+            mes_vigencia_inicio=mes_vigencia_inicio,
+            vigencia_retroativa=vigencia_retroativa,
+            **_valores_auditoria(ator),
+        )
+        _evento(
+            coleta,
+            ator,
+            TipoEventoAuditoriaEflow.COLETA_INICIADA,
+            "Importação do CSV E-Flow iniciada.",
+            {
+                "ano_vigencia_inicio": ano_vigencia_inicio,
+                "mes_vigencia_inicio": mes_vigencia_inicio,
+                "vigencia_retroativa": vigencia_retroativa,
+            },
+        )
 
     try:
         registros = _ler_registros(conteudo)
@@ -630,10 +636,10 @@ def importar_csv_eflow(
                 },
             )
     except ErroValidacaoEflow as exc:
-        _marcar_falha(coleta, ator, exc.codigo, str(exc))
+        coleta = _marcar_falha(coleta, ator, exc.codigo, str(exc))
     except Exception:
         logger.exception("Falha interna na importação do CSV E-Flow")
-        _marcar_falha(
+        coleta = _marcar_falha(
             coleta,
             ator,
             "ERRO_INTERNO_EFLOW",

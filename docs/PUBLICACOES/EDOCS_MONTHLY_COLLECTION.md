@@ -258,6 +258,18 @@ Não existe estado `AGENDADA`: a fila é detalhe interno. Uma solicitação que 
 chegou a iniciar pode ser reencaminhada pela ação HTTP da própria coleta e é
 recuperada periodicamente pelo Celery Beat após a retomada da infraestrutura.
 
+Solicitação e reencaminhamento gravam estado/autoria e evento na mesma transação;
+a tarefa só é enviada após commit. Falha de auditoria anterior ao commit desfaz
+a operação e não envia tarefa. Reencaminhar mantém a revisão e o criador original,
+registrando o novo ator, e somente é permitido no estado `SOLICITADA` (`409`
+nos demais estados e `404` para UUID inexistente após autorização).
+
+Na conclusão, falha de auditoria desfaz resultados derivados e implantação
+observada dessa tentativa. Fontes brutas já recebidas permanecem preservadas;
+o evento de erro é registrado separadamente. Essas garantias locais não tornam
+o banco e o broker uma transação distribuída nem comprovam entrega exatamente
+uma vez. O procedimento de recuperação continua sendo o descrito acima.
+
 O comando abaixo continua gerando arquivos para a demanda operacional
 específica. Ele não cria publicação e não substitui a coleta persistente:
 
