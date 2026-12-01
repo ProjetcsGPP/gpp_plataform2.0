@@ -5,6 +5,12 @@ banco em uso. Não representa cutover nem implantação institucional.
 
 ## Limites do piloto
 
+**Atualização 01/12/2026:** a entrada opt-in para quatro processos e o preflight
+estão no [procedimento E3](BACKEND_APPLICATION_ISOLATION_E3_EXECUCAO.md).
+O perfil Carga agora fixa suas flags remotas; não depende das flags do `.env`
+monolítico. A topologia de dois processos abaixo é histórica e não deve ser
+combinada com a de quatro. Nenhum launcher/proxy em uso foi trocado.
+
 - `config.settings.plataforma_piloto` mantém IAM, Portal, Ações e Publicações
   no processo principal, mas retira a rota HTTP e o WebSocket de Carga.
 - `config.settings.carga_piloto` expõe somente a API, o WebSocket e a vivacidade

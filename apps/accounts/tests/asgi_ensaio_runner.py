@@ -57,22 +57,30 @@ def main():
     settings.IAM_TOKEN_SERVICO_ACOES = (
         "credencial-acoes-sintetica-de-integracao"
     )
-    settings.IAM_DECISOES_INTERNAS_ATIVAS = True
-    settings.IAM_DECISOES_PUBLICACOES_ATIVAS = True
-    if perfil == "plataforma_quatro":
-        settings.IAM_DECISOES_ACOES_ATIVAS = True
+    # Perfis históricos de dois/três processos ainda têm opt-ins próprios.
+    # O perfil de quatro deve provar suas flags reais, sem mascará-las aqui.
+    if perfil in {"plataforma", "plataforma_separada"}:
+        settings.IAM_DECISOES_INTERNAS_ATIVAS = True
+    if perfil == "plataforma":
+        settings.IAM_DECISOES_PUBLICACOES_ATIVAS = True
+    # Usa o menor intervalo operacional permitido para ensaiar conexões
+    # ociosas em tempo limitado. Não altera settings dos serviços em uso.
+    settings.CARGA_IAM_WEBSOCKET_REVALIDACAO_SEGUNDOS = 30
+    settings.PUBLICACOES_IAM_WEBSOCKET_REVALIDACAO_SEGUNDOS = 30
     if perfil == "carga":
         settings.IAM_URL_CARGA = os.environ["GPP_ENSAIO_IAM_URL"]
-        settings.CARGA_IAM_IDENTIDADE_HTTP_REMOTA_ATIVA = True
-        settings.CARGA_IAM_DECISAO_REMOTA_ATIVA = True
-        settings.CARGA_IAM_WEBSOCKET_REMOTO_ATIVO = True
     if perfil == "publicacoes":
         settings.IAM_URL_PUBLICACOES = os.environ["GPP_ENSAIO_IAM_URL"]
-        settings.PUBLICACOES_IAM_IDENTIDADE_HTTP_REMOTA_ATIVA = True
-        settings.PUBLICACOES_IAM_WEBSOCKET_REMOTO_ATIVO = True
     if perfil == "acoes":
         settings.IAM_URL_ACOES = os.environ["GPP_ENSAIO_IAM_URL"]
-        settings.ACOES_IAM_IDENTIDADE_HTTP_REMOTA_ATIVA = True
+
+    servicos = {"plataforma_quatro": "iam", "carga": "carga", "publicacoes": "publicacoes", "acoes": "acoes"}
+    if perfil in servicos:
+        from scripts.perfis_execucao import verificar_perfil  # pylint: disable=import-outside-toplevel
+
+        pendencias = verificar_perfil(servicos[perfil], settings)
+        if pendencias:
+            raise SystemExit("Perfil do ensaio incoerente: " + "; ".join(pendencias))
 
     from daphne.cli import CommandLineInterface  # pylint: disable=import-outside-toplevel
 

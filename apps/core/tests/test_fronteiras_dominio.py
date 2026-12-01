@@ -5,9 +5,10 @@ from pathlib import Path
 
 from django.apps import apps
 
+from apps.core.tests.analise_fronteiras import DOMINIOS
+
 
 RAIZ_PROJETO = Path(__file__).resolve().parents[3]
-DOMINIOS = frozenset({"acoes_pngi", "carga_org_lot", "pub_institucional"})
 EXCECOES_IAM_LEGADAS = frozenset({
     (
         "apps/pub_institucional/permissoes_iam.py",
@@ -53,7 +54,7 @@ def test_dominios_nao_importam_outro_dominio_diretamente():
     assert not violacoes, "Imports entre domínios: " + ", ".join(violacoes)
 
 
-def test_modelos_de_dominio_nao_relacionam_outro_dominio():
+def test_modelos_de_dominio_nao_relacionam_outro_schema_ativo():
     violacoes = []
     for origem in DOMINIOS:
         for modelo in apps.get_app_config(origem).get_models():
@@ -61,11 +62,26 @@ def test_modelos_de_dominio_nao_relacionam_outro_dominio():
                 if not campo.concrete or not campo.is_relation:
                     continue
                 destino = campo.remote_field.model
-                if destino._meta.app_label in DOMINIOS - {origem}:
+                if destino._meta.app_label != origem:
                     violacoes.append(
                         f"{modelo._meta.label}.{campo.name} -> {destino._meta.label}"
                     )
-    assert not violacoes, "Relações ORM entre domínios: " + ", ".join(violacoes)
+    assert not violacoes, "Relações ORM fora do domínio (incluindo IAM/auth): " + ", ".join(violacoes)
+
+
+def test_tabelas_de_dominio_declaram_o_proprio_schema():
+    """Inspeciona metadados Django; o catálogo físico pertence ao gate E6."""
+    schemas = {
+        "acoes_pngi": "acoes_pngi",
+        "carga_org_lot": "carga_org_lot",
+        "pub_institucional": "publicacoes",
+    }
+    violacoes = []
+    for origem, schema in schemas.items():
+        for modelo in apps.get_app_config(origem).get_models():
+            if not modelo._meta.db_table.startswith(f'"{schema}"."'):
+                violacoes.append(f"{modelo._meta.label}: {modelo._meta.db_table}")
+    assert not violacoes, "Tabelas fora do schema de domínio: " + ", ".join(violacoes)
 
 
 def test_core_e_common_nao_importam_dominios_de_negocio():

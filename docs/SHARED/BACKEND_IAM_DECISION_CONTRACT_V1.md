@@ -131,7 +131,9 @@ por si só.
   por `GPP_CARGA_IAM_WEBSOCKET_REVALIDACAO_SEGUNDOS`, padrão de 300 segundos,
   limitado entre 30 e 300 segundos na configuração operacional. Sessão
   inválida fecha com `4401`, permissão negada com `4403`, indisponibilidade ou
-  identidade divergente com `1013`; nenhum payload é enviado nessa falha.
+  identidade divergente com `4413`; nenhum payload é enviado nessa falha.
+  Em 01/12/2026, `4413` substituiu o `1013` anteriormente documentado:
+  Daphne/Autobahn recusa `1013` no envio do fechamento pelo servidor.
   O monitor é cancelado ao desconectar. Uma revogação ocorrida após a última
   decisão pode permanecer não percebida por até um intervalo, mas nenhum
   evento é entregue sem nova decisão. Para rotas de Carga, o middleware

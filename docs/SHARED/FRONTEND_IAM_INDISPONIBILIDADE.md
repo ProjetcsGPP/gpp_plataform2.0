@@ -5,7 +5,7 @@ separados; Portal autenticado e API pública de Publicações.
 **Estado:** contrato implementado e ensaiado nos perfis opt-in. Os perfis
 separados ainda não substituíram a execução monolítica. Este documento não
 autoriza cutover.
-**Revisão:** 2026-11-25.
+**Revisão:** 2026-12-01.
 
 ## Respostas HTTP administrativas
 
@@ -52,13 +52,28 @@ Comportamento esperado da interface:
    sem consultar o estado canônico da operação ou confirmar sua idempotência;
    uma resposta pode ter se perdido depois da aceitação do comando.
 
+O ensaio de mutação em voo de Ações PNGI confirmou o caso concreto: um
+`POST` recebeu `502` do proxy, mas sua gravação foi concluída no banco após
+a perda da resposta. Para `502`/falha de rede em mutação, a interface não
+deve afirmar que a operação falhou nem reenviá-la silenciosamente. Esta
+ambiguidade é diferente de `503 servico_iam_indisponivel` emitido antes do
+handler, caso em que a decisão IAM não autorizou a mutação.
+
 ## WebSocket
 
 Nos perfis remotos, Carga e Publicações revalidam a autorização antes de
 enviar eventos e periodicamente durante a ociosidade. Uma conexão **já
-estabelecida** é fechada com `1013` se o IAM ficar indisponível; `4401`
+estabelecida** é fechada com `4413` se o IAM ficar indisponível; `4401`
 representa sessão inválida e `4403`, permissão negada. Não chegam eventos
 de domínio após uma decisão falha.
+
+**Correção de contrato em 01/12/2026:** o código anteriormente documentado
+como `1013` é rejeitado pelo Daphne/Autobahn instalado ao enviar o fechamento.
+Os testes com `close` simulado não detectavam essa restrição. Carga e
+Publicações passam a usar `4413` (código privado) para indisponibilidade
+temporária. O frontend deve reconhecer `4413` com preservação da sessão e
+reconexão controlada; pode manter `1013` como compatibilidade com servidores
+anteriores. Isso não muda o HTTP `503 servico_iam_indisponivel`.
 
 Se a falha ocorrer **antes** da aceitação do WebSocket, o navegador pode
 mostrar somente um handshake HTTP `403` ou um erro genérico, sem expor o
@@ -93,7 +108,7 @@ ou publicação antiga como fallback automático para uma vigente indisponível.
   temporária, formulário preservado, sem logout e sem repetição automática de
   mutação.
 - Simular `401`, `403`, `502` sem JSON e falha de rede separadamente.
-- Simular fechamento WebSocket `1013` e falha de handshake sem código legível;
+- Simular fechamento WebSocket `4413` e falha de handshake sem código legível;
   verificar reconexão limitada e reconciliação por HTTP.
 - Exibir a espera de Carga e o `ERRO` de coleta E-Docs conforme o recurso
   canônico, mesmo se a notificação WebSocket não chegar.

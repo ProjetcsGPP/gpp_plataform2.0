@@ -82,7 +82,7 @@ def test_piloto_revalida_e_fecha_apos_revogacao_sem_enviar_payload():
 @override_settings(CARGA_IAM_WEBSOCKET_REMOTO_ATIVO=True)
 @pytest.mark.parametrize(
     ("erro", "codigo"),
-    [(PermissaoIAMNegada, 4403), (IAMIndisponivel, 1013)],
+    [(PermissaoIAMNegada, 4403), (IAMIndisponivel, 4413)],
 )
 def test_piloto_falha_fechada_antes_do_evento(erro, codigo):
     consumer = _consumer()
@@ -103,7 +103,7 @@ def test_piloto_identidade_divergente_nega_conexao():
         return_value={"usuario_id": 8, "decisao_id": "decisao-1"},
     ):
         _executar(consumer)
-    consumer.close.assert_awaited_once_with(code=1013)
+    consumer.close.assert_awaited_once_with(code=4413)
     consumer.accept.assert_not_awaited()
 
 
@@ -114,7 +114,7 @@ def test_piloto_resposta_inesperada_nega_conexao():
         "apps.carga_org_lot.consumers.decidir_acesso_remoto", return_value=None
     ):
         _executar(consumer)
-    consumer.close.assert_awaited_once_with(code=1013)
+    consumer.close.assert_awaited_once_with(code=4413)
     consumer.accept.assert_not_awaited()
 
 
@@ -127,7 +127,7 @@ def test_piloto_sem_usuario_local_exige_identidade_remota_valida():
         return_value={"usuario_id": None, "decisao_id": "decisao-1"},
     ):
         _executar(consumer)
-    consumer.close.assert_awaited_once_with(code=1013)
+    consumer.close.assert_awaited_once_with(code=4413)
     consumer.accept.assert_not_awaited()
 
 
@@ -205,7 +205,7 @@ def test_asgi_nao_entrega_evento_apos_revogacao():
 )
 @pytest.mark.parametrize(
     ("erro", "codigo"),
-    [(SessaoIAMInvalida, 4401), (PermissaoIAMNegada, 4403), (IAMIndisponivel, 1013)],
+    [(SessaoIAMInvalida, 4401), (PermissaoIAMNegada, 4403), (IAMIndisponivel, 4413)],
 )
 def test_asgi_fecha_conexao_ociosa_apos_revalidacao(erro, codigo):
     """Revogação ou queda do IAM fecha o socket sem precisar de evento."""

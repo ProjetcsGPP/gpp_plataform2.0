@@ -1,6 +1,6 @@
 # Execução do isolamento do backend — linha de base e próximos gates
 
-**Revisão:** 2026-11-27. **Estado:** plano de execução iniciado; sem ativação dos
+**Revisão:** 2026-12-01. **Estado:** plano de execução iniciado; sem ativação dos
 perfis separados, troca de proxy ou alteração de banco nesta etapa. Este
 documento atualiza a sequência operacional do
 [plano I0–I5](./BACKEND_APPLICATION_ISOLATION_PLAN.md) sem apagar seu histórico.
@@ -65,10 +65,45 @@ custo deve ser explícito no contrato.
 | --- | --- | --- |
 | Processos e rotas | Existem perfis ASGI/URL de IAM, Carga e Publicações. Proxy TLS alternativo foi ensaiado, inclusive reinício individual. | Perfis e proxy em uso não foram trocados; IAM piloto ainda serve Ações PNGI. Falta perfil próprio e ensaio de Ações. |
 | IAM e API pública | Decisão IAM v1 e consumidor remoto de Carga/Publicações foram ensaiados. `401`, `403` e `503` falham fechados; API pública de Publicações seguiu disponível com IAM parado. | Flags dos consumidores são opt-in; canal e credenciais reais, compatibilidade de binários e monitoramento operacional não estão aprovados para corte. |
-| Tarefas | Filas de Carga/Publicações, Beat único e recuperação sintética com Redis descartável foram ensaiados. Revogação em tarefas de domínio tem testes. | Tarefas reais, efeitos externos, mensagens operacionais em voo e métricas/alertas de fila precisam de ensaio. Recuperação de revisão E-Docs órfã está atrás de flag desligada até atualização coordenada de workers. |
+| Tarefas | Filas de Carga/Publicações e Beat único foram ensaiados. Em 30/11, a interrupção do worker `solo` deixou mensagens não confirmadas e ambas foram reentregues após reinício. Em ensaio distinto com `prefork`, a morte apenas do filho que executava a tarefa **não** reentregou a mensagem de Carga nem a de Publicações; o processo principal permaneceu ativo. Os quatro casos usaram Redis descartável e interceptaram tarefas reais registradas antes da lógica de domínio. Revogação em tarefas de domínio tem testes. | A recuperação por estado persistido precisa ser validada com worker/Beat da topologia final. Os ensaios não cobrem efeito externo, idempotência após gravação parcial, mensagens operacionais em voo nem métricas/alertas de fila. A recuperação de revisão E-Docs órfã está atrás de flag desligada até atualização coordenada de workers. |
 | Mutações e auditoria | Matriz dinâmica cobriu 80 rotas mutáveis com `401/403/503` antes do handler; testes representativos confirmaram ausência de gravação quando IAM caiu. | Falta verificar efeito e auditoria de cada mutação autorizada e negação, com escopo por objeto quando aplicável. |
 | Migração | Ambos os perfis de domínio bloqueiam migração. Backup, restauração e reversão 0016/0015 foram ensaiados em banco descartável. | Plano operacional de migração única, compatibilidade A/B, rollback do binário e restauração da implantação real ficam para E5/E6. |
 | Saúde e observabilidade | `/api/health/` é vivacidade; `/api/ready/` verifica o banco local nos perfis piloto e monólito. Prontidão individual e falha `502` foram ensaiadas no proxy TLS alternativo. ID de correlação chegou do proxy TLS ao log IAM em ensaio anterior. | Queda real do banco, prontidão na topologia operacional futura, métricas por serviço/fila, limiares e alertas de dependências ainda faltam. Ver [E2](./BACKEND_APPLICATION_ISOLATION_E2_READINESS.md). |
+
+O resultado `prefork` não é autorização para configurar reentrega automática
+de tarefas que podem fazer `POST` externo: a fila não conhece se o efeito
+remoto aconteceu. Em Carga, o Beat reencontra envios pendentes, mas a marca
+durável `ENVIO_EXTERNO_INICIADO` bloqueia um segundo envio da mesma tentativa;
+uma resposta perdida exige reconciliação. Em Publicações, o Beat reencaminha
+coletas ainda `SOLICITADA`; uma revisão `EXECUTANDO` interrompida só é
+encerrada como erro após o limite configurado se
+`GPP_EDOCS_ORPHAN_RECOVERY_ENABLED` estiver ativo. Essa flag permanece
+desligada por padrão até que todos os workers adotem o bloqueio de execução.
+Esses fluxos de recuperação precisam de ensaio ponta a ponta separado antes
+do corte, inclusive verificação de auditoria e apresentação ao usuário.
+
+Em 30/11, um ensaio com Beat e worker reais do piloto, Redis descartável e
+`test_gpp_plataform` comprovou que uma revisão E-Docs `SOLICITADA` antiga é
+reencaminhada na **mesma revisão**, gera um evento `REENCAMINHADA` e entrega a
+tarefa de processamento à fila de Publicações. O processamento foi
+interceptado antes de acessar E-Docs. Outro ensaio deixou uma revisão
+`EXECUTANDO` antiga sem alteração com a recuperação de órfãs desligada; ao
+ligar a flag somente no ambiente descartável e reiniciar worker/Beat, a
+revisão passou a `ERRO` com código `ExecucaoInterrompida` e um evento de
+auditoria. Nenhum destes ensaios autoriza ativar a flag operacionalmente:
+coexistência de versões, fonte externa em voo e apresentação no frontend
+continuam pendentes.
+
+No ensaio equivalente de Carga, um worker `prefork` real foi interrompido
+no filho **depois** de persistir `ENVIO_EXTERNO_INICIADO` e imediatamente
+antes da resposta externa simulada. O Beat real reencontrou o envio após
+antecipar somente `datproximaconsulta` no banco de testes; a segunda execução
+gravou `REENVIO_AUTOMATICO_BLOQUEADO`, manteve `idexternocarga` vazio e não
+fez segundo `POST` simulado. O ensaio usou `test_gpp_plataform`, Redis
+descartável e cliente PRODEST substituído no worker. Isso comprova o
+bloqueio local do reenvio, **não** o estado remoto nem a conciliação de uma
+resposta perdida. A tentativa permanece exigindo verificação humana/fluxo
+próprio; não é seguro inferir que a PRODEST recebeu ou rejeitou o envio.
 
 ### Regra de paridade IAM para E3 em diante
 
@@ -121,6 +156,61 @@ auditoria (especialmente exclusões) e observabilidade. A
 migração/ativação real permanece no gate E6. Nenhuma senha do PostgreSQL
 será trocada nesta etapa.
 
+Em 30/11/2026, um ensaio adicional no proxy TLS descartável reiniciou
+**individualmente** Carga, Publicações e Ações PNGI na mesma porta. Durante
+cada parada, a rota de saúde do processo parado respondeu `502`; IAM e
+as rotas protegidas dos outros dois domínios continuaram atendendo. Após o
+reinício, o domínio
+voltou a responder `200` sem reiniciar o IAM. A vitrine pública permaneceu
+disponível quando Carga ou Ações pararam; durante a parada de Publicações,
+ela respondeu `502` e voltou depois. Esse teste não cobre mensagens de fila
+em voo.
+
+Outro ensaio de 30/11/2026 segurou, por bloqueio transacional **apenas no
+`test_gpp_plataform`**, a leitura de Eixos de Ações PNGI. A sondagem de
+`pg_stat_activity` confirmou a requisição em espera por lock antes de parar
+o processo. O proxy devolveu `502` à leitura interrompida, enquanto IAM,
+Carga, Publicações e a vitrine pública continuaram atendendo. Após liberar
+o lock e reiniciar Ações na mesma porta, a leitura voltou a `200`. A prova
+vale para **leitura em voo**, não para mutação parcialmente executada,
+resposta de fonte externa ou tarefa Celery já iniciada; estes permanecem
+como ensaios separados antes do cutover.
+
+O ensaio de **mutação em voo** de Ações PNGI trouxe um limite distinto: um
+`POST` autorizado para criar uma vigência já esperava um lock no PostgreSQL
+de testes quando o processo foi parado. O proxy devolveu `502`; após o lock
+ser liberado, a gravação pôde ser confirmada no banco, com o autor auditado,
+mesmo sem reiniciar Ações. O reinício não repetiu a operação. Logo, `502` ou
+perda de conexão **não prova rollback** de comando já enviado ao banco.
+Uma nova tentativa automática poderia duplicar a vigência. Este resultado
+não contradiz a garantia anterior de `503` **antes do handler** quando o IAM
+está fora: são momentos diferentes do fluxo. Para operações críticas, o
+próximo contrato precisa definir chave de idempotência ou reconciliação
+por identificador/estado canônico antes de permitir retry. Não adicionar
+retry genérico no proxy nem no cliente. Este ensaio cobre um `INSERT`
+isolado, não transação com várias escritas ou efeito externo.
+
+### WebSocket já estabelecido sob queda do IAM (01/12/2026)
+
+O ensaio TLS de Carga e Publicações aceitou as duas conexões com o IAM ativo,
+parou somente o IAM e observou o fechamento ocioso de ambas com `4413`.
+A API pública de Publicações continuou acessível. Foram usados processos
+descartáveis, `test_gpp_plataform` e intervalo de revalidação de 30 s somente
+no runner. Os testes dos dois consumidores junto ao ensaio real passaram
+com **31 aprovados**. Os 13 testes do piloto Celery também passaram na
+execução anterior desta rodada; essa execução tinha falhado apenas no novo
+ensaio WebSocket, antes da correção abaixo.
+
+Daphne/Autobahn rejeitou `1013` ao enviar o frame de fechamento. O contrato
+anterior estava coberto por mocks de `close`, que não exercitavam o
+transporte. Os consumidores de Carga e Publicações passaram conjuntamente
+a usar `4413` (indisponibilidade temporária), com atualização dos testes e
+do contrato para o frontend. Sessão inválida (`4401`), negação (`4403`) e
+HTTP (`503 servico_iam_indisponivel`) permanecem iguais. O frontend deve
+reconhecer `4413` e preservar contexto/sessão; nenhum arquivo frontend foi
+alterado nesta entrega. Esse teste não fecha os gates de observabilidade,
+compatibilidade de binários ou ativação operacional.
+
 ### Pendência de inicialização sem ordem fixa (27/11/2026)
 
 Os serviços de Carga, Publicações e Ações PNGI não devem depender de o IAM
@@ -132,13 +222,47 @@ continuar falhando fechadas com o contrato `503 servico_iam_indisponivel`,
 sem executar mutações nem interpretar a falha como sessão revogada. A API
 pública de Publicações permanece independente do IAM.
 
-Isto é **requisito registrado, não mecanismo implementado nem validado**.
-`/api/health/` comprova somente vivacidade e `/api/ready/` verifica o banco
-local; nenhum deles hoje demonstra que o consumidor aguarda o IAM na subida.
-Em etapa posterior, definir supervisão, tentativa limitada com retaguarda,
-prontidão de dependência e ensaio de subida em todas as ordens, queda e
-recuperação do IAM, sem transformar espera em autorização permissiva nem
+O comportamento mínimo de **recuperação por operação** foi comprovado em
+30/11/2026 no piloto TLS descartável: os três consumidores iniciaram antes
+do IAM, responderam `503` nas rotas protegidas, passaram a autorizar após
+o IAM subir sem reinício e voltaram a `503` quando ele parou. A API pública
+de Publicações permaneceu acessível. Isso funciona porque a decisão IAM é
+consultada novamente a cada operação, sem cache de indisponibilidade.
+
+**Não há espera bloqueante no startup nem prontidão de autorização
+implementadas.** `/api/health/` comprova somente vivacidade e `/api/ready/`
+verifica o banco local; ambos podem responder `200` no domínio enquanto o
+IAM está fora. Esse desenho preserva a API pública de Publicações, mas não
+fornece um sinal único para um supervisor só liberar tráfego administrativo
+quando a autorização estiver pronta. Em etapa posterior, definir supervisão,
+estado de dependência/alerta e ensaio de todas as ordens de subida e de
+recuperação, sem transformar o probe em autorização permissiva nem
 introduzir retry automático de mutações.
+
+Um serviço de monitoramento separado foi indicado como evolução futura.
+Ele poderá receber sinais operacionais de cada serviço (estado, volume de
+requisições, travamentos e timeouts, inclusive de banco), mas **não** integra
+esta etapa nem substitui os contratos locais de saúde, autorização e falha
+fechada. O protocolo, o armazenamento e os alertas serão definidos antes de
+sua implementação, sem torná-lo dependência síncrona de cada requisição.
+
+### Lacuna de auditoria em Ações PNGI (30/11/2026)
+
+Os sete `ModelViewSet` de Ações PNGI oferecem exclusão. `AuditableMixin`
+grava snapshots do autor em criação e atualização, mas não implementa
+`perform_destroy`; não há evento de exclusão persistido na app. Excluir
+uma Ação também pode eliminar por cascata seus prazos, destaques,
+anotações e relações com responsáveis. Assim, a trilha atual não permite
+reconstruir com segurança quem excluiu o conjunto e quais objetos foram
+atingidos. **Não classificar a auditoria de mutações como concluída.**
+
+Antes de ativar o perfil isolado, definir evento transacional de exclusão
+com identidade IAM validada, ID de correlação, recurso, IDs e snapshot
+mínimo dos objetos atingidos (sem dados pessoais desnecessários). Ensaiar
+sucesso, negação, `503` do IAM, falha de banco/rollback e cascata; nenhum
+evento de sucesso pode sobreviver à reversão da transação. O desenho e a
+migração desta auditoria ficam para incremento próprio, sem mudança de
+modelo neste ensaio de inicialização.
 
 Os números de testes acima são evidência **histórica** dos documentos dos
 pilotos; não são resultado de uma execução feita por este plano. Antes de
@@ -198,6 +322,17 @@ Carga permanece aberto para discussão posterior. Não é requisito deste
 incremento de isolamento; o IAM autoriza ações, mas não é proprietário do
 cadastro de patriarcas.
 
+**Após concluir o isolamento:** revisar a repetição automática de `POST` à
+PRODEST após `401` e classificar cada futura operação síncrona de escrita
+(inclusive lotações) quanto a idempotência, consulta de reconciliação e
+resultado remoto indeterminado. O cliente atual renova o token e repete uma
+vez qualquer método após `401`; a proteção durável da tentativa impede
+reenvio por outra task, mas não impede essa repetição dentro da mesma
+chamada. Não alterar esse fluxo durante E2–E5 nem afirmar que uma falha
+de rede prova rejeição pela PRODEST. Antes de mudar o `POST`, confirmar o
+contrato remoto e acrescentar testes da resposta `401`, timeout após aceite
+e queda entre aceite remoto e persistência local.
+
 Na retomada de 26/11, as quatro verificações de fronteira E1 passaram por
 execução direta sem banco e pelo `pytest -q --no-cov --tb=line` no banco
 permanente `test_gpp_plataform` (4 aprovados); `manage.py check` passou.
@@ -221,11 +356,153 @@ O primeiro controle automatizado está em
 apps de negócio, relações ORM ativas entre elas, imports de domínios em
 `core`/`common` e novos imports diretos do IAM nas apps de negócio. Duas
 exceções legadas de Publicações são congeladas por caminho exato, não
-aprovadas como destino. Ainda é necessário revisar acessos dinâmicos, SQL,
-URLs, jobs/Beat e catálogo físico do banco antes de remover as exceções;
-o modo legado precisa de alternativa pronta.
+aprovadas como destino. A revisão estática de acessos dinâmicos e SQL foi
+acrescentada em 01/12/2026, conforme o incremento abaixo. URLs e jobs/Beat
+continuam sujeitos aos testes próprios dos perfis, e o catálogo físico do
+banco permanece no gate E6. O modo legado precisa de alternativa pronta
+antes de remover suas exceções.
+
+### Incremento E1 — acessos dinâmicos e SQL (01/12/2026)
+
+A varredura de **146 arquivos Python de produção** cobriu Carga (57),
+Publicações (45), Ações PNGI (7), `core` (18) e `common` (19), excluindo
+testes e migrações. Não encontrou chamadas de `get_model`, importadores
+dinâmicos ou consultas SQL que leiam/escrevam tabelas de outro domínio.
+As duas exceções de imports literais IAM de Publicações continuam
+explícitas; esta verificação não as remove nem aprova novos usos.
+
+| Caminho revisado | SQL direto permitido | Finalidade |
+| --- | --- | --- |
+| `common/health.py` | `SELECT 1` | Prontidão do banco do processo. |
+| `apps/pub_institucional/services/bloqueio_coleta_edocs.py` | `SELECT pg_try_advisory_lock(%s)` e `SELECT pg_advisory_unlock(%s)` | Bloqueio de sessão da execução E-Docs; não consulta cadastro de outra app. |
+
+O analisador em `apps/core/tests/analise_fronteiras.py` exige revisão para
+novos acessos SQL, mesmo no arquivo já permitido: congela as três
+instruções acima, com caminho exato. Detecta `cursor`, `execute`,
+`executemany`, `callproc`, `raw`, `extra` e `RawSQL`, inclusive alias de
+import declarado no arquivo. Imports dinâmicos (`import_module`,
+`__import__` e `import_string`) e `get_model` não podem alcançar outro
+domínio ou abrir novo acesso direto do domínio ao IAM. Destinos não
+literais/relativos exigem revisão; importar apenas o namespace `apps`
+também é recusado, pois pode ocultar o destino no `fromlist`.
+
+O teste de relações ativas foi ampliado para qualquer app externa ao
+domínio, incluindo IAM/auth; outro teste verifica o schema declarado no
+`db_table` de cada modelo. Ambos passaram. **São metadados Django, não uma
+nova consulta às constraints do PostgreSQL**, nem prova de permissões
+efetivas no banco. Nenhum modelo ou migração foi alterado.
+
+Os módulos `test_fronteiras_dominio.py` e `test_fronteiras_dinamicas.py`
+passaram com **48 testes** usando as fixtures em `test_gpp_plataform`.
+Incluem regressões com aliases, argumentos nomeados, destinos dinâmicos,
+SQL interpolado e tentativa de ampliar uma exceção pelo mesmo arquivo.
+Flake8 passou, Pylint ficou em 10/10, `manage.py check` e
+`git diff --check` passaram. O pipeline existente executa esses módulos
+pela descoberta da suíte completa; não houve execução remota de CI nesta
+rodada.
+
+Limites: a análise não resolve reflexão arbitrária, aliases construídos
+por atribuição, código gerado, bibliotecas externas que consultem modelos
+ou permissões físicas. Os imports dinâmicos de `config/asgi*.py` são
+composição de processo e continuam nos testes de rotas/perfis, fora desta
+varredura de domínio. E1 permanece condicionado à revisão dessas
+fronteiras e às exceções legadas; não declarar todo o isolamento concluído.
+
+### Incremento E3 — entrada reproduzível e operação individual (01/12/2026)
+
+O [procedimento E3](BACKEND_APPLICATION_ISOLATION_E3_EXECUCAO.md) e a entrada
+`scripts/executar_servico_isolado.py` fixam APIs, filas e componentes permitidos.
+Sem flag apenas apresentam argv; `--verificar` inspeciona configuração sem
+rede/setup Django; `--executar` exige preflight e lock antes de `execv` em
+primeiro plano, sem autoreload. Apenas IAM oferece Beat; apenas Carga e
+Publicações oferecem worker. Locks são locais ao checkout, não detectam
+launchers antigos e não substituem a coordenação de Beat único na janela.
+
+Corrigidas duas divergências: Carga herdava flags remotas desligadas do modo
+monolítico e a plataforma de quatro não fixava seu produtor de decisões de
+Carga. Agora esses settings **opt-in** são explícitos, sem alterar `.env` ou
+`development`. Outro problema encontrado no comando novo foi corrigido:
+importar `config` cedo demais materializava o settings monolítico via Celery.
+O manifesto fica em `scripts`, sem esse efeito, e a escolha precede o import.
+Há regressão em subprocesso novo, não somente settings já carregados no pytest.
+
+Passaram **93 testes**, incluindo preflight/composição e todos os sete ensaios
+reais do módulo de quatro ASGI/proxy TLS, com `test_gpp_plataform`. O runner
+usa o novo preflight e não mascara as flags reais desses perfis. Um teste
+que exige opt-in para criar banco descartável permaneceu pulado, coerente
+com deixar banco por último. O lock foi testado também atravessando `exec`
+real e encerramento por `SIGTERM`. Flake8 passou, Pylint 10/10,
+`manage.py check` e `git diff --check` passaram. Não é prova da suíte completa
+ou de workers/Beat operacionais iniciados pela ferramenta.
+
+A revalidação Celery identificou uma dependência no ensaio de recuperação
+Carga: criava envio sem autor e tentava desligar a guarda por ambiente.
+Com o perfil explícito, o runtime corretamente não enviou. Corrigidos apenas
+fixture/runner: ator persistido, guarda mantida ativa e decisão sintética
+validando usuário, ação/correlação e contabilizando revalidações. Não há
+backfill de autoria nem bypass na aplicação. Registros legados sem solicitante
+devem ser inspecionados na janela antes do corte.
+
+Após corrigir o ensaio, passaram **13 testes Celery** em Redis descartável e
+**18 de revogação de atividades de Carga**, com `test_gpp_plataform`: 31
+adicionais, totalizando **124 aprovados e um pulado** nas duas execuções
+finais deste incremento. O cenário de queda/reagendamento preservou um
+único POST sintético à PRODEST, com pelo menos duas revalidações de atividade.
+Flake8 e Pylint 10/10 passaram também nos arquivos Celery alterados;
+`manage.py check` passou nos quatro perfis. Nenhuma chamada externa operacional
+foi feita e não se trata da suíte completa ou de execução remota de CI.
+
+O preflight local passou em Publicações, mas detectou token exclusivo
+ausente/inválido de Carga e Ações (também exigidos pelo IAM de quatro).
+Não foram provisionados/exibidos/rotacionados segredos. Nenhum serviço ou
+proxy em uso foi alterado, nenhum comando `--executar` foi usado fora dos
+testes sintéticos, e não houve migração ou alteração do banco operacional.
+
+Próximos gates sem banco: compatibilidade real A/B e rollback de binário,
+revisão das mutações/auditoria a partir de Carga e Publicações e projeto do
+contrato de observabilidade alinhado ao Monitor. As ressalvas abaixo ajustam
+o sequenciamento, sem apagar lacunas conhecidas. Provisionamento M2M e inspeção
+de consumidores legados pertencem à janela autorizada. E3 continua parcial;
+banco/cutover permanecem em E6.
+
+### Ajuste de referências e observabilidade (01/12/2026)
+
+**Ações PNGI está em estágio embrionário**, conforme esclarecimento do
+responsável. Não será o modelo para auditoria, regras ou instrumentação das
+demais aplicações. A revisão de fluxos maduros parte de Carga e Publicações.
+Ações continua nas verificações compartilhadas de IAM, fronteiras, rotas e
+reinício independente. Sua lacuna de auditoria de exclusões permanece
+registrada separadamente; não foi corrigida nem dispensada. Bloqueios reais
+de segurança/funcionamento continuam exigindo tratamento, sem promover uma
+reformulação funcional da aplicação como pré-condição genérica do isolamento.
+
+O futuro Monitor não é apenas uma tela de disponibilidade: deve receber
+sinais de vida/saúde e permitir monitorar **todos os métodos de negócio**,
+além de autenticação e autorização, complementando logs e auditoria. Projetar
+o que o Monitor recebe/faz antes de espalhar um mecanismo por todas as apps.
+O objetivo e as questões ainda não decididas estão nos
+[requisitos de observabilidade e Monitor](BACKEND_MONITOR_OBSERVABILITY_REQUIREMENTS.md),
+vinculados a `PUB-022`. Não há protocolo/API/biblioteca aprovada nesta revisão.
+
+Pode-se continuar o isolamento e seus ensaios sem criar o Monitor agora.
+Preservar os probes, logs e correlação existentes. Métricas/alertas continuam
+pendentes, mas sua implementação transversal deve seguir o contrato a definir,
+não uma solução descartável por app. Delimitar explicitamente o mínimo de
+observabilidade para ativação; nem dispensar o gate nem exigir automaticamente
+o Monitor completo nesta fase. Banco e ativação continuam por último.
 
 ## Gates transversais e parada segura
+
+**Revalidação consolidada antes do baseline de compatibilidade (01/12):**
+202 testes aprovados, um pulado (PostgreSQL descartável opt-in), incluindo
+fronteiras, perfis, proxy TLS de quatro ASGI, Celery, revogação e consumidores
+WebSocket. Cinco avisos Python 3.12 sobre `fork` em processo multithread
+vieram dos ensaios concorrentes de revogação; não houve travamento nesta
+execução, mas a adequação desse executor continua uma ressalva de testes,
+não uma garantia operacional. Flake8 dos Python pendentes, Pylint 10/10,
+`manage.py check`, 139 links locais e `git diff --check` passaram. Não houve
+suíte completa ou CI remoto. Esse estado será a base identificada para o
+próximo ensaio A/B, sem usar a tag monolítica `v0.1.0` como artefato anterior.
 
 - Qualquer mudança de contrato exige teste consumidor/provedor e da API
   pública, inclusive no caso de IAM indisponível.

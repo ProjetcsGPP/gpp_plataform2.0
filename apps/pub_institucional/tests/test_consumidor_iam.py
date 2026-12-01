@@ -68,7 +68,7 @@ def test_remoto_revalida_e_nao_entrega_apos_revogacao():
 @override_settings(PUBLICACOES_IAM_WEBSOCKET_REMOTO_ATIVO=True)
 @pytest.mark.parametrize(
     ("erro", "codigo"),
-    [(PermissaoIAMNegada, 4403), (IAMIndisponivel, 1013)],
+    [(PermissaoIAMNegada, 4403), (IAMIndisponivel, 4413)],
 )
 def test_remoto_falha_fechada_antes_do_evento(erro, codigo):
     consumidor = _consumidor()

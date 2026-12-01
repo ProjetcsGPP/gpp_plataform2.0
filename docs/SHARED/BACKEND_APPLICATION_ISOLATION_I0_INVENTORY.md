@@ -246,7 +246,9 @@ antes de a requisição chegar à app; normalizar o erro na borda ou fazer o
 frontend reconhecer ambos os formatos sem perder o código HTTP.
 
 Para WebSocket, distinguir negação de acesso de falha temporária. O código
-de fechamento `1013` é candidato para "tente novamente mais tarde"; a
+de fechamento `4413` indica "tente novamente mais tarde" no contrato atual
+de Carga e Publicações. Em 01/12/2026, substituiu o candidato `1013`, que
+Daphne/Autobahn rejeitou no ensaio real. A
 interface não deve depender somente dele, pois uma falha de handshake pode
 ser apresentada pelo navegador sem motivo detalhado. O estado canônico da
 operação continua vindo da API HTTP, e a reconexão usa espera progressiva e

@@ -4,7 +4,7 @@
 repositório
 **Autoridade:** coordenação transversal; não substitui ADR, OpenAPI, contrato
 de fonte ou documentação operacional detalhada
-**Última revisão:** 2026-11-27
+**Última revisão:** 2026-12-01
 
 Esta pasta é a referência comum mantida no repositório backend. Chats e equipes
 que trabalhem em qualquer aplicação afetada devem consultar estes documentos
@@ -15,12 +15,15 @@ contrato, fase, bloqueio ou critério de aceite transversal mudar.
 
 | Documento | Escopo |
 |---|---|
+| [Orientações de desenvolvimento do backend](../../AGENTS.md) | Entrada para regras gerais, instruções locais de cada app e leitura temática de segurança, IAM, domínios e testes; aponta para os contratos existentes sem substituir decisões ou evidências |
 | [PUBLICACOES_INTEGRATION_MATRIX.md](./PUBLICACOES_INTEGRATION_MATRIX.md) | Matriz consolidada de decisões, responsáveis, contratos, fases, segurança e aceite de `PUBLICACOES`, Portal e integrações |
 | [PUBLICACOES_CURRENT_STATE_ASSESSMENT.md](./PUBLICACOES_CURRENT_STATE_ASSESSMENT.md) | Reconfirmação arquitetural conjunta de backend/frontend, matriz de impacto, fases, riscos, testes, rollout e parecer de prontidão |
 | [BACKEND_APPLICATION_ISOLATION_PLAN.md](./BACKEND_APPLICATION_ISOLATION_PLAN.md) | Plano em fases para implantar cada app independentemente, com IAM central, filas próprias e piloto em Carga; trata o banco local `_hml` como trilha de ensaio separada, sem autorizar cutover imediato |
 | [BACKEND_APPLICATION_ISOLATION_EXECUTION.md](./BACKEND_APPLICATION_ISOLATION_EXECUTION.md) | Linha de base reconciliada em 26/11, entregas E0–E6 e gates para prosseguir com isolamento, deixando banco e ativação por último |
 | [BACKEND_APPLICATION_ISOLATION_E1_INVENTORY.md](./BACKEND_APPLICATION_ISOLATION_E1_INVENTORY.md) | Inventário operacional entre apps: Publicações mantém o catálogo E-Docs, Carga mantém seu cadastro de patriarcas e o IAM responde por autorização |
 | [BACKEND_APPLICATION_ISOLATION_E2_READINESS.md](./BACKEND_APPLICATION_ISOLATION_E2_READINESS.md) | Contrato local de vivacidade e prontidão, tratamento de dependências e evidências do primeiro incremento E2 |
+| [BACKEND_APPLICATION_ISOLATION_E3_EXECUCAO.md](./BACKEND_APPLICATION_ISOLATION_E3_EXECUCAO.md) | Manifesto/preflight dos quatro perfis e partida/parada/reinício em primeiro plano, com filas exclusivas e locks locais; sem ativação ou substituição de supervisão operacional |
+| [BACKEND_MONITOR_OBSERVABILITY_REQUIREMENTS.md](./BACKEND_MONITOR_OBSERVABILITY_REQUIREMENTS.md) | Objetivo do futuro Monitor: sinais de vida/saúde e cobertura dos métodos de negócio e IAM; questões de contrato e instrumentação ainda pendentes, sem construção do Monitor nesta etapa |
 | [BACKEND_APPLICATION_ISOLATION_I0_INVENTORY.md](./BACKEND_APPLICATION_ISOLATION_I0_INVENTORY.md) | Inventário estático I0 de acoplamentos e contratos propostos para saúde e autorização entre serviços; registra pendências antes da extração de Carga |
 | [BACKEND_IAM_DECISION_CONTRACT_V1.md](./BACKEND_IAM_DECISION_CONTRACT_V1.md) | Contrato interno v1 de decisão IAM para o piloto de Carga; endpoint inicialmente desativado, segurança M2M, respostas e gates antes do cutover |
 | [BACKEND_CARGA_CELERY_INVENTORY.md](./BACKEND_CARGA_CELERY_INVENTORY.md) | Inventário das tarefas de Carga e regra de encerramento local por revogação, preservando a resposta já recebida da PRODEST |
@@ -49,3 +52,20 @@ contrato, fase, bloqueio ou critério de aceite transversal mudar.
 Uma leitura sem mudança material não exige edição. Atualizações devem preservar
 o histórico: decisões substituídas não são apagadas e devem apontar para a linha
 ou documento sucessor.
+
+## Orientações por assunto
+
+Os documentos abaixo organizam a leitura das fontes canônicas durante o
+desenvolvimento. Não são uma nova versão dos contratos nem comprovam ativação
+dos pilotos. O [AGENTS.md do backend](../../AGENTS.md) encaminha para eles
+conforme a alteração; arquivos temáticos não dependem de descoberta automática.
+
+- [Segurança](./REGRAS/SEGURANCA.md): dados, credenciais, CSRF, fontes e fronteira pública.
+- [IAM](./REGRAS/IAM.md): autoridade de autorização, consumidores e falhas.
+- [Domínios](./REGRAS/DOMINIOS.md): propriedade, dependências e execução independente.
+- [Testes](./REGRAS/TESTES.md): seleção de verificações, banco de testes e evidências.
+
+Essas orientações têm escopo backend. O frontend pode reutilizar os contratos
+transversais referenciados, mas deve manter suas próprias instruções locais e
+comandos de validação. Estado de implementação, pendências e resultados de
+rodadas continuam nos documentos especializados e no plano de execução.

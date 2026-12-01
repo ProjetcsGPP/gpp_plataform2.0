@@ -19,7 +19,8 @@ logger = logging.getLogger("gpp.security")
 COOKIE_PUBLICACOES = "gpp_session_PUB_INSTITUCIONAL"
 CAMINHO_IAM = "/interno/iam/v1/decisoes-publicacoes/"
 PERMISSAO_EVENTOS = "visualizar_coletas_patriarcas"
-CODIGOS_FECHAMENTO = {"SESSAO_INVALIDA": 4401, "NEGADO": 4403, "INDISPONIVEL": 1013}
+# Mesmo contrato de Carga: Daphne/Autobahn recusa 1013 em sendClose.
+CODIGOS_FECHAMENTO = {"SESSAO_INVALIDA": 4401, "NEGADO": 4403, "INDISPONIVEL": 4413}
 
 
 class ConsumidorEdocs(AsyncJsonWebsocketConsumer):

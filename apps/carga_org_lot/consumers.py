@@ -23,7 +23,9 @@ COOKIE_CARGA = "gpp_session_CARGA_ORG_LOT"
 CODIGOS_FECHAMENTO = {
     "SESSAO_INVALIDA": 4401,
     "NEGADO": 4403,
-    "INDISPONIVEL": 1013,
+    # Daphne/Autobahn recusa 1013 em sendClose; 4413 mantém o significado
+    # de indisponibilidade temporária dentro da faixa privada permitida.
+    "INDISPONIVEL": 4413,
 }
 
 

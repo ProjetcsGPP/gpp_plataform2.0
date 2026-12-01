@@ -8,6 +8,11 @@ Não representam cutover nem ambientes institucionais separados.
 
 ## Fronteiras do incremento
 
+**Atualização 01/12/2026:** para a topologia de quatro processos, usar o
+[procedimento E3](BACKEND_APPLICATION_ISOLATION_E3_EXECUCAO.md), com preflight,
+filas/locks e operação individual em primeiro plano. A topologia histórica
+de três processos abaixo não deve ser iniciada simultaneamente. Não houve cutover.
+
 | Processo | Perfil | Rotas próprias | Fila/Beat |
 | --- | --- | --- | --- |
 | IAM/plataforma | `config.settings.plataforma_separada_piloto` | Accounts, Portal autenticado, Ações, `/interno/iam/`, `/api/health/` | Beat único; nenhum worker de domínio neste perfil. |
@@ -418,7 +423,7 @@ Sequência de implementação, ainda **não ativada**:
    ensaiada.
 4. O incremento WebSocket opt-in exige exclusivamente o cookie
    `gpp_session_PUB_INSTITUCIONAL`, fecha a conexão em `4401` por sessão
-   inválida, `4403` por permissão negada e `1013` por indisponibilidade do
+   inválida, `4403` por permissão negada e `4413` por indisponibilidade do
    IAM. Revalida antes de cada evento e a cada 30–300 s ocioso. A rota real
    via proxy foi ensaiada; a tarefa Celery recebeu incremento opt-in próprio.
    Revogação entre processos durante chamada em voo e fila/worker/Beat
