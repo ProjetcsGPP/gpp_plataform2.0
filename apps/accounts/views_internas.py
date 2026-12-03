@@ -153,10 +153,12 @@ class DecisaoIAMInternaView(View):
             resultado = self._decidir(credenciais, permissao)
         except Exception as exc:  # fronteira: nunca liberar acesso em falha do IAM
             security_logger.error(
-                "IAM_DECISAO_INDISPONIVEL decisao_id=%s correlacao=%s tipo=%s",
+                "IAM_DECISAO_INDISPONIVEL decisao_id=%s correlacao=%s tipo=%s app=%s acao=%s",
                 decisao_id,
                 correlacao,
                 type(exc).__name__,
+                self.codigo_aplicacao,
+                permissao,
             )
             return _resposta(
                 {"erro": "iam_indisponivel", "decisao_id": decisao_id},
@@ -164,12 +166,13 @@ class DecisaoIAMInternaView(View):
             )
 
         security_logger.info(
-            "IAM_DECISAO resultado=%s usuario_id=%s decisao_id=%s correlacao=%s app=%s",
+            "IAM_DECISAO resultado=%s usuario_id=%s decisao_id=%s correlacao=%s app=%s acao=%s",
             resultado["resultado"],
             resultado.get("usuario_id", "indisponivel"),
             decisao_id,
             correlacao,
             self.codigo_aplicacao,
+            permissao,
         )
         return _resposta({"versao": 1, "decisao_id": decisao_id, **resultado})
 
@@ -269,16 +272,17 @@ class DecisaoAtividadeIAMInternaView(View):
             )
         except Exception as exc:  # nunca liberar execução em falha do IAM
             security_logger.error(
-                "IAM_ATIVIDADE_INDISPONIVEL decisao_id=%s correlacao=%s tipo=%s",
-                decisao_id, correlacao, type(exc).__name__,
+                "IAM_ATIVIDADE_INDISPONIVEL decisao_id=%s correlacao=%s tipo=%s app=%s acao=%s",
+                decisao_id, correlacao, type(exc).__name__, self.codigo_aplicacao, permissao,
             )
             return _resposta(
                 {"erro": "iam_indisponivel", "decisao_id": decisao_id}, status=503
             )
         security_logger.info(
-            "IAM_ATIVIDADE resultado=%s usuario_id=%s decisao_id=%s correlacao=%s app=%s",
+            "IAM_ATIVIDADE resultado=%s usuario_id=%s decisao_id=%s correlacao=%s app=%s acao=%s",
             resultado["resultado"], usuario_id, decisao_id, correlacao,
             self.codigo_aplicacao,
+            permissao,
         )
         return _resposta({"versao": 1, "decisao_id": decisao_id, **resultado})
 

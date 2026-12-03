@@ -170,7 +170,7 @@ class OcorrenciaCargoImportacaoSerializer(AuditableModelSerializer):
 class MapeamentoCargoPatriarcaSerializer(AuditableModelSerializer):
     idpatriarca_id = serializers.PrimaryKeyRelatedField(
         source="idpatriarca",
-        queryset=Patriarca.objects.all(),
+        queryset=Patriarca.objects.filter(excluido_em__isnull=True),
     )
     idvariacaocargo_id = serializers.PrimaryKeyRelatedField(
         source="idvariacaocargo",

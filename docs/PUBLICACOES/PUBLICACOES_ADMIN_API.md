@@ -122,9 +122,15 @@ após o commit apenas para montar essas ações. O resultado vale somente para
 aquela requisição e não substitui a guarda que autoriza a operação. Nova
 requisição sempre consulta novamente a autorização.
 Se uma dessas consultas confirmar negação da própria ação que seria executada,
-a mutação para com `403`, sem gravar; não basta ocultar seu botão. Negar uma
-ação auxiliar diferente apenas a retira da lista, sem exigir permissões extras
+a operação para com `403`, sem gravar ou entregar a prévia; não basta ocultar
+seu botão. Negar uma ação auxiliar diferente apenas a retira da lista, sem exigir permissões extras
 para a operação já autorizada.
+
+A composição local de apresentação também atende Municípios, Patriarcas,
+divergências, coletas mensais e preferência E-Flow. Não cria novo autorizador
+ou altera o contrato IAM compartilhado; a autorização principal continua
+obrigatória antes das decisões auxiliares. Ver os cenários e limites em
+[E5](../SHARED/BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
 
 Essas garantias não tornam a comunicação HTTP uma transação: em resposta
 perdida, consultar o estado antes de uma nova mutação. A matriz de evidências

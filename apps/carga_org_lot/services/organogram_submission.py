@@ -216,6 +216,7 @@ def submit_organogram(
     return execute_organogram_submission(envio, actor=actor, client=client)
 
 
+@transaction.atomic
 def prepare_organogram_submission(
     importacao: ImportacaoPlanilha,
     *,
@@ -267,7 +268,7 @@ def prepare_organogram_submission(
         phase=FaseIntegracaoProdest.PREPARACAO,
         status=StatusEventoOperacional.AGUARDANDO,
         title="Solicitação recebida",
-        message="O envio foi incluído na fila de processamento.",
+        message="Solicitação registrada para processamento assíncrono.",
         actor=actor,
         deduplicate=False,
     )

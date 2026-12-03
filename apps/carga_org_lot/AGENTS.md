@@ -9,6 +9,8 @@ Leia as orientações gerais do [backend](../../AGENTS.md),
   diretamente; eventual compartilhamento de patriarcas exige contrato próprio.
 - Preservar estados canônicos, eventos de integração e auditoria. WebSocket
   notifica; não prova conclusão remota nem substitui a consulta HTTP do envio.
+- Patriarcas têm exclusão somente lógica, preservando vínculos e histórico.
+  Não recriar um caminho de exclusão física na API, modelo ou exclusão em lote.
 - Registrar a resposta externa, inclusive quando uma revogação ocorrer durante
   a chamada. Encerrar o acompanhamento local não cancela uma carga aceita pela
   PRODEST e não autoriza afirmar que ela falhou ou foi desfeita.

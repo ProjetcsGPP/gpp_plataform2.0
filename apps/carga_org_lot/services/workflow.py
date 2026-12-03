@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
+import re
+from uuid import uuid4
 
 from django.db import transaction
 from django.utils import timezone
@@ -12,12 +15,15 @@ from apps.carga_org_lot.models import (
     FaseProcessoCargaInicial,
     HistoricoProcessoCargaInicial,
     ImportacaoPlanilha,
+    Patriarca,
     ProcessoCargaInicial,
     StatusEnvioOrganograma,
     StatusImportacaoLocal,
     StatusLotacaoProcesso,
     StatusOrganogramaProcesso,
 )
+
+logger = logging.getLogger("gpp.security")
 
 
 @dataclass(frozen=True)
@@ -33,6 +39,7 @@ class AuditActor:
         )
 
 
+@transaction.atomic
 def get_or_create_active_process(patriarca, actor: AuditActor) -> ProcessoCargaInicial:
     process, created = ProcessoCargaInicial.objects.get_or_create(
         idpatriarca=patriarca,
@@ -53,6 +60,127 @@ def get_or_create_active_process(patriarca, actor: AuditActor) -> ProcessoCargaI
             message="Processo de carga inicial criado com o Patriarca.",
         )
     return process
+
+
+def retrato_cadastro_patriarca(patriarca):
+    """Allowlist cadastral, sem copiar payload, credenciais ou dados de sessão."""
+    return {
+        "idpatriarca": patriarca.pk,
+        "idexternopatriarca": str(patriarca.idexternopatriarca),
+        "strsiglapatriarca": patriarca.strsiglapatriarca,
+        "strnome": patriarca.strnome,
+        "idstatusprogresso_id": patriarca.idstatusprogresso_id,
+    }
+
+
+@transaction.atomic
+def registrar_alteracao_patriarca(patriarca, *, antes, ator):
+    """Preserva a revisão cadastral sem alterar o estado do processo existente."""
+    processo = (
+        ProcessoCargaInicial.objects.select_for_update().filter(idpatriarca=patriarca)
+        .order_by("-flgativo", "-pk").first()
+    )
+    if processo is None:
+        processo = get_or_create_active_process(patriarca, ator)
+    evento = _record_history(
+        processo, ator, action="PATRIARCA_ALTERADO", previous=_snapshot(processo),
+        message="Cadastro de Patriarca atualizado.",
+        details={"versao": 1, "antes": antes, "depois": retrato_cadastro_patriarca(patriarca)},
+    )
+    transaction.on_commit(
+        lambda: logger.info(
+            "CARGA_PATRIARCA_ALTERADO patriarca_id=%s evento_id=%s usuario_id=%s",
+            patriarca.pk, evento.pk, ator.user_id,
+        ), robust=True,
+    )
+    return evento
+
+
+def excluir_patriarca(patriarca, *, ator, banco=None):
+    """Exclusão lógica auditada; não encerra processos nem cancela envios."""
+    banco = banco or "default"
+    if patriarca.pk is None:
+        raise ValueError("O Patriarca precisa estar persistido para ser excluído.")
+    with transaction.atomic(using=banco):
+        cadastro = Patriarca.objects.using(banco).select_for_update().get(pk=patriarca.pk)
+        if cadastro.excluido_em is not None:
+            patriarca.excluido_em = cadastro.excluido_em
+            return 0, {Patriarca._meta.label: 0}
+        cadastro.excluido_em = timezone.now()
+        cadastro.datalteracao = cadastro.excluido_em
+        cadastro.updated_by_id = ator.user_id
+        cadastro.updated_by_name = ator.user_name
+        cadastro.save(using=banco, update_fields=[
+            "excluido_em", "datalteracao", "updated_by_id", "updated_by_name", "updated_at",
+        ])
+        processo = (
+            ProcessoCargaInicial.objects.using(banco).select_for_update()
+            .filter(idpatriarca=cadastro).order_by("-flgativo", "-pk").first()
+        )
+        if processo is None:
+            processo = ProcessoCargaInicial.objects.using(banco).create(
+                idpatriarca=cadastro, created_by_id=ator.user_id, created_by_name=ator.user_name,
+                updated_by_id=ator.user_id, updated_by_name=ator.user_name,
+            )
+        evento = _record_history(
+            processo, ator, action="PATRIARCA_EXCLUIDO", previous=_snapshot(processo),
+            message="Cadastro de Patriarca excluído logicamente; vínculos e histórico preservados.",
+            details={"versao": 1, "idpatriarca": cadastro.pk, "excluido_em": cadastro.excluido_em.isoformat()},
+        )
+        transaction.on_commit(
+            lambda: logger.info(
+                "CARGA_PATRIARCA_EXCLUIDO_LOGICAMENTE patriarca_id=%s evento_id=%s usuario_id=%s",
+                cadastro.pk, evento.pk, ator.user_id,
+            ), using=banco, robust=True,
+        )
+    patriarca.excluido_em = cadastro.excluido_em
+    return 1, {Patriarca._meta.label: 1}
+
+
+@transaction.atomic
+def registrar_exclusao_importacao(importacao, *, identificador, quantidades, ator, correlacao=None):
+    """Audita o DELETE local na mesma transação que removeu a importação.
+
+    O histórico sobrevive ao arquivo/importação e à exclusão lógica do
+    Patriarca. Não é um cofre independente da retenção do processo.
+    Nunca reutilizar EventoIntegracaoProdest para uma exclusão apenas local.
+    """
+    processo = (
+        ProcessoCargaInicial.objects.select_for_update().get(pk=importacao.idprocessocargainicial_id)
+        if importacao.idprocessocargainicial_id is not None
+        else get_or_create_active_process(importacao.idpatriarca, ator)
+    )
+    if not isinstance(correlacao, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", correlacao):
+        correlacao = uuid4().hex
+    hash_arquivo = importacao.strhasharquivo
+    detalhes = {
+        "versao": 1,
+        "correlacao": correlacao,
+        "importacao": {
+            "idimportacaoplanilha": identificador,
+            "idpatriarca": importacao.idpatriarca_id,
+            "idtipocarga": importacao.idtipocarga_id,
+            "idprocessocargainicial": importacao.idprocessocargainicial_id,
+            "idimportacaoorganograma": importacao.idimportacaoorganograma_id,
+            "sha256_arquivo": hash_arquivo if re.fullmatch(r"[a-fA-F0-9]{64}", hash_arquivo) else None,
+            "tamanho_arquivo": importacao.inttamanhoarquivo,
+        },
+        # Resultado efetivo do ORM, incluindo fast deletes e vínculos M2M.
+        # Sem nome de arquivo, aba, referência, linhas, CPF ou binário.
+        "quantidades_excluidas": dict(quantidades),
+    }
+    evento = _record_history(
+        processo, ator, action="IMPORTACAO_EXCLUIDA", previous=_snapshot(processo),
+        message="Importação local excluída com seus dados dependentes.", details=detalhes,
+    )
+    transaction.on_commit(
+        lambda: logger.info(
+            "CARGA_IMPORTACAO_EXCLUIDA importacao_id=%s processo_id=%s evento_id=%s usuario_id=%s correlacao=%s",
+            identificador, processo.pk, evento.pk, ator.user_id, correlacao,
+        ),
+        robust=True,
+    )
+    return evento
 
 
 @transaction.atomic

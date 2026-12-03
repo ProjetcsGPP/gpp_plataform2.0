@@ -25,6 +25,7 @@ Fixtures exportadas:
 from uuid import uuid4
 
 import pytest
+from django.db import connection
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -141,6 +142,7 @@ def _clean_carga_org_lot_tables(_ensure_base_data_carga):
                                            VariacaoCargoGlobal)
 
     def clean():
+        assert connection.settings_dict["NAME"] == "test_gpp_plataform"
         DetalheStatusCarga.objects.all().delete()
         TokenEnvioCarga.objects.all().delete()
         EventoIntegracaoProdest.objects.all().delete()
@@ -164,7 +166,9 @@ def _clean_carga_org_lot_tables(_ensure_base_data_carga):
         ImportacaoPlanilha.objects.all().delete()
         HistoricoProcessoCargaInicial.objects.all().delete()
         ProcessoCargaInicial.objects.all().delete()
-        Patriarca.objects.all().delete()
+        # Exclusão física somente para limpeza controlada do banco de testes,
+        # depois dos dependentes. O delete público do modelo agora é lógico.
+        Patriarca.objects.all()._raw_delete(using="default")  # pylint: disable=protected-access
         VariacaoCargoGlobal.objects.all().delete()
         CargoReferenciaGlobal.objects.all().delete()
         StatusCarga.objects.all().delete()

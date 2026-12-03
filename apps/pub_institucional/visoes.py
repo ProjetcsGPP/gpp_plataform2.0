@@ -148,14 +148,42 @@ class ConflitoPublicacao(APIException):
 
 
 class MixinPermissaoPorAcao:
-    """Seleciona a permissão técnica declarada para cada operação DRF."""
+    """Compõe a guarda e a apresentação da API administrativa de Publicações."""
 
     permission_classes = [CanPermissionPublicacoes, IsAuthenticated]
     mapa_permissoes: dict[str, str] = {}
+    permissoes_apresentacao: tuple[str, ...] = ()
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._permissoes_apresentacao = None
 
     def get_permissions(self):
         self.required_permission = self.mapa_permissoes.get(self.action)
         return [classe() for classe in self.permission_classes]
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        # Inclusive leituras que inicializam uma preferência. Não consultar
+        # IAM para montar ações depois de gravar/enfileirar a operação.
+        if self.permissoes_apresentacao:
+            self._obter_permissoes_apresentacao()
+
+    def _obter_permissoes_apresentacao(self):
+        # Composição específica de CanPermissionPublicacoes, sem novo
+        # autorizador e sem cache compartilhado entre requisições/sessões.
+        if self._permissoes_apresentacao is None:
+            permissoes = set()
+            for codigo in self.permissoes_apresentacao:
+                if pode_acao_adicional(self.request, codigo):
+                    permissoes.add(codigo)
+                elif codigo == self.required_permission:
+                    raise PermissaoPublicacoesNegada()
+            self._permissoes_apresentacao = permissoes
+        return self._permissoes_apresentacao
+
+    def pode_apresentar_acao(self, codigo):
+        return codigo in self._obter_permissoes_apresentacao()
 
 
 def _ator_do_usuario(usuario):
@@ -286,6 +314,7 @@ class VisaoMunicipioEdocs(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSet):
     search_fields = ["nome", "codigo_ibge"]
     ordering_fields = ["nome", "codigo_ibge", "ativo", "atualizado_em"]
     ordering = ["nome", "codigo_ibge"]
+    permissoes_apresentacao = ("change_municipioedocs", "alterar_situacao_municipio_edocs")
     mapa_permissoes = {
         "list": "view_municipioedocs",
         "retrieve": "view_municipioedocs",
@@ -303,9 +332,8 @@ class VisaoMunicipioEdocs(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSet):
                 ativo=True,
             ).select_related("implantacao_edocs_observada")
         }
-        contexto["pode_alterar"] = pode_acao_adicional(
-            self.request, "alterar_situacao_municipio_edocs"
-        )
+        contexto["pode_corrigir_cadastro"] = self.pode_apresentar_acao("change_municipioedocs")
+        contexto["pode_alterar"] = self.pode_apresentar_acao("alterar_situacao_municipio_edocs")
         return contexto
 
     @extend_schema(
@@ -410,6 +438,11 @@ class VisaoPatriarcaEdocs(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSet):
         "atualizado_em",
     ]
     ordering = ["nome", "id"]
+    permissoes_apresentacao = (
+        "selecionar_patriarcas_coleta",
+        "alterar_indicador_municipio_sem_edocs",
+        "alterar_indicadores_municipais_edocs",
+    )
     mapa_permissoes = {
         "list": "view_patriarcaedocs",
         "retrieve": "view_patriarcaedocs",
@@ -459,14 +492,10 @@ class VisaoPatriarcaEdocs(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSet):
 
     def get_serializer_context(self):
         contexto = super().get_serializer_context()
-        contexto["pode_selecionar"] = pode_acao_adicional(
-            self.request, "selecionar_patriarcas_coleta"
-        )
-        contexto["pode_alterar_indicador"] = pode_acao_adicional(
-            self.request, "alterar_indicador_municipio_sem_edocs"
-        )
-        contexto["pode_alterar_indicadores_municipais"] = pode_acao_adicional(
-            self.request, "alterar_indicadores_municipais_edocs"
+        contexto["pode_selecionar"] = self.pode_apresentar_acao("selecionar_patriarcas_coleta")
+        contexto["pode_alterar_indicador"] = self.pode_apresentar_acao("alterar_indicador_municipio_sem_edocs")
+        contexto["pode_alterar_indicadores_municipais"] = self.pode_apresentar_acao(
+            "alterar_indicadores_municipais_edocs"
         )
         return contexto
 
@@ -616,6 +645,7 @@ class VisaoDivergenciaPatriarcaEdocs(
     filter_backends = [OrderingFilter]
     ordering_fields = ["criado_em", "situacao", "comparacao"]
     ordering = ["-criado_em", "-id"]
+    permissoes_apresentacao = ("revisar_patriarcas_edocs",)
     mapa_permissoes = {
         "list": "view_divergenciapatriarcaedocs",
         "retrieve": "view_divergenciapatriarcaedocs",
@@ -645,9 +675,7 @@ class VisaoDivergenciaPatriarcaEdocs(
 
     def get_serializer_context(self):
         contexto = super().get_serializer_context()
-        contexto["pode_revisar"] = pode_acao_adicional(
-            self.request, "revisar_patriarcas_edocs"
-        )
+        contexto["pode_revisar"] = self.pode_apresentar_acao("revisar_patriarcas_edocs")
         return contexto
 
     @extend_schema(
@@ -744,6 +772,7 @@ class VisaoColetaMensalEdocs(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSe
         "revisao",
     ]
     ordering = ["-criado_em"]
+    permissoes_apresentacao = ("solicitar_coleta_mensal_edocs",)
     mapa_permissoes = {
         "list": "view_coletamensaledocs",
         "retrieve": "view_coletamensaledocs",
@@ -753,9 +782,7 @@ class VisaoColetaMensalEdocs(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSe
 
     def get_serializer_context(self):
         contexto = super().get_serializer_context()
-        contexto["pode_solicitar"] = pode_acao_adicional(
-            self.request, "solicitar_coleta_mensal_edocs"
-        )
+        contexto["pode_solicitar"] = self.pode_apresentar_acao("solicitar_coleta_mensal_edocs")
         return contexto
 
     def get_queryset(self):
@@ -1136,6 +1163,7 @@ class VisaoPreferenciaExibicaoEflow(MixinPermissaoPorAcao, viewsets.ViewSet):
     """Consulta e altera apenas a preferência do usuário autenticado."""
 
     required_permission = None
+    permissoes_apresentacao = ("alterar_preferencia_exibicao_eflow",)
 
     def get_permissions(self):
         self.required_permission = (
@@ -1148,9 +1176,7 @@ class VisaoPreferenciaExibicaoEflow(MixinPermissaoPorAcao, viewsets.ViewSet):
     def _contexto_serializador(self, request):
         return {
             "request": request,
-            "pode_alterar": pode_acao_adicional(
-                request, "alterar_preferencia_exibicao_eflow"
-            ),
+            "pode_alterar": self.pode_apresentar_acao("alterar_preferencia_exibicao_eflow"),
         }
 
     @extend_schema(
@@ -1325,38 +1351,14 @@ class VisaoPublicacao(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSet):
         "revogar": "revogar_publicacao",
     }
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._permissoes_editoriais = None
-
-    def initial(self, request, *args, **kwargs):
-        super().initial(request, *args, **kwargs)
-        if request.method == "POST":
-            # Resolver ações de apresentação ANTES de gravar. Uma falha IAM
-            # ao montar a resposta não pode devolver 503 após commit local.
-            self._obter_permissoes_editoriais()
-
-    def _obter_permissoes_editoriais(self):
-        # Cada instância atende uma única requisição; não é cache de sessão
-        # nem substitui a guarda que autoriza a própria mutação.
-        if self._permissoes_editoriais is None:
-            permissoes = set()
-            for codigo in (
-                "calcular_publicacao",
-                "change_publicacao",
-                "publicar_publicacao",
-                "substituir_publicacao",
-                "revogar_publicacao",
-                "visualizar_previa_publicacao",
-            ):
-                if pode_acao_adicional(self.request, codigo):
-                    permissoes.add(codigo)
-                elif self.request.method == "POST" and codigo == self.required_permission:
-                    # Revogação da própria ação, confirmada nesta etapa, não
-                    # pode ser tratada apenas como ocultação de botão.
-                    raise PermissaoPublicacoesNegada()
-            self._permissoes_editoriais = permissoes
-        return self._permissoes_editoriais
+    permissoes_apresentacao = (
+        "calcular_publicacao",
+        "change_publicacao",
+        "publicar_publicacao",
+        "substituir_publicacao",
+        "revogar_publicacao",
+        "visualizar_previa_publicacao",
+    )
 
     def get_queryset(self):
         consulta = super().get_queryset()
@@ -1373,7 +1375,7 @@ class VisaoPublicacao(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSet):
 
     def get_serializer_context(self):
         contexto = super().get_serializer_context()
-        contexto["permissoes_acoes"] = self._obter_permissoes_editoriais()
+        contexto["permissoes_acoes"] = self._obter_permissoes_apresentacao()
         return contexto
 
     @extend_schema(

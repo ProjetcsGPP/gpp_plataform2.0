@@ -95,6 +95,15 @@ e sem limpar cookie. A auditoria registra resultado, usuário quando conhecido,
 `decisao_id` e correlação, sem segredo/sessão. O ID da decisão não prova acesso
 por si só.
 
+**Complemento de trilha em 02/12/2026:** os logs existentes `IAM_DECISAO` e
+`IAM_ATIVIDADE` identificam também `acao`, validada pelo contrato. Os eventos
+de indisponibilidade incluem a ação e a aplicação fixa, além de ID da decisão,
+correlação e tipo da exceção, nunca o seu texto. A mesma composição atende
+Carga, Publicações e Ações PNGI nas decisões HTTP, e Carga/Publicações nas
+atividades. Isso não muda o JSON v1, não identifica objeto de domínio e não
+constitui armazenamento consultável de todas as tentativas. Evidências e
+limites na [matriz E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
+
 ## Habilitação e limites
 
 - `GPP_IAM_DECISOES_INTERNAS_ATIVAS` inicia em `false`. Sem essa flag ou com

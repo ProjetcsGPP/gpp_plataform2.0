@@ -35,6 +35,10 @@ from .base import (
 )
 
 
+@extend_schema_view(destroy=extend_schema(description=(
+    "Exclui logicamente o Patriarca, preservando seus vínculos e histórico. "
+    "O cadastro sai da listagem/seleção; não cancela processos ou envios existentes."
+)))
 @tag_all_actions("4 - Carga Org/Lot")
 class PatriarcaViewSet(
     PermissionedViewSetMixin,
@@ -42,7 +46,7 @@ class PatriarcaViewSet(
     AuditableMixin,
     viewsets.ModelViewSet,
 ):
-    queryset = Patriarca.objects.select_related("idstatusprogresso").all()
+    queryset = Patriarca.objects.select_related("idstatusprogresso").filter(excluido_em__isnull=True)
     serializer_class = PatriarcaSerializer
     filter_backends = [DeterministicOrderingFilter]
     ordering_fields = [
@@ -63,6 +67,12 @@ class PatriarcaViewSet(
         "destroy": "delete_patriarca",
         "download_organograma": "view_importacaoplanilha",
     }
+
+    def perform_destroy(self, instance):
+        instance.delete(
+            usuario_id=self.request.user.pk,
+            usuario_nome=self._resolve_user_name(self.request.user),
+        )
 
     @extend_schema(
         responses={

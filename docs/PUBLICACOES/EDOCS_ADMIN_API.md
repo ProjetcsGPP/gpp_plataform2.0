@@ -12,6 +12,11 @@ A API usa a sessão compartilhada da plataforma no cookie
 
 | Operação | Permissão técnica |
 |---|---|
+| Listar/consultar municípios | `view_municipioedocs` |
+| Cadastrar município | `add_municipioedocs` |
+| Corrigir nome/código municipal | `change_municipioedocs` |
+| Alterar situação municipal | `alterar_situacao_municipio_edocs` |
+| Consultar auditoria municipal | `view_eventoauditoriamunicipioedocs` |
 | Listar/consultar patriarcas | `view_patriarcaedocs` |
 | Alterar seleção de coleta | `selecionar_patriarcas_coleta` |
 | Alterar indicador de município implantado sem uso do E-Docs | `alterar_indicador_municipio_sem_edocs` |
@@ -107,6 +112,19 @@ associação ao mapa continuará pendente até a correção do código.
 
 Os campos municipais ainda expostos em `/patriarcas/` são compatibilidade
 legada. O cadastro acima é a fonte canônica para novos registros e para o mapa.
+
+`acoes_disponiveis` distingue os direitos: `corrigir_cadastro` exige
+`change_municipioedocs`; `alterar_situacao` exige
+`alterar_situacao_municipio_edocs` e continua oculta quando existe implantação
+observada. Negar uma dessas permissões não concede nem impede a outra. A
+autorização efetiva continua no endpoint, não na lista de ações da tela.
+
+Inclusão, correção e mudança de situação mantêm cadastro, vigências e auditoria
+na mesma transação. Ao encerrar a vigência anterior, sua autoria de atualização
+recebe o ator da alteração; a autoria de criação é preservada. O mesmo vale no
+encerramento pela primeira atividade positiva da API. Falha de auditoria
+desfaz inclusive encerramento/abertura de vigência e evidência de implantação.
+Isso não retifica registros históricos nem altera competências já publicadas.
 
 ### 2.2 Localidades oficiais do IBGE
 
@@ -401,6 +419,21 @@ existência de divergência mais recente retorna `409` com código estável
 Patriarcas e divergências retornam `acoes_disponiveis`. Divergências também
 retornam `decisoes_permitidas`. Esses campos consideram estado e permissão e
 devem orientar os controles apresentados pelo frontend.
+
+Nos cadastros de Municípios/Patriarcas, decisões de divergência e solicitação/
+reencaminhamento mensal, as permissões auxiliares de apresentação são resolvidas
+após a guarda e **antes** do handler gravar ou registrar o envio Celery. O
+workflow editorial usa a mesma composição local. `401`/`503` nessa etapa não
+deixam dados, eventos de sucesso ou novos callbacks. Negação da própria ação
+retorna `403` e interrompe; negar apenas outra ação a retira da apresentação,
+sem exigir direitos extras. As decisões são reaproveitadas somente na mesma
+requisição, nunca como cache de sessão ou substituto da guarda. A API pública
+não usa essa composição nem passa a consultar IAM.
+
+As [evidências E5](../SHARED/BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md)
+detalham autoria, conflitos, rollback, notificações e concorrência. Uma resposta
+perdida após commit continua sendo situação distinta: não repetir mutações
+automaticamente nem interpretar qualquer erro de rede como rollback.
 
 O WebSocket `/ws/pub-institucional/edocs/` anuncia solicitação, conclusão,
 falha e decisões, inclusive para a coleta mensal.

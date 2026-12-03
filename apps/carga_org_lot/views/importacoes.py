@@ -36,7 +36,7 @@ from ..services.lotacao_review import incorporate_lotation
 from ..services.organograma import ORGANOGRAMA_TYPE_ID
 from ..services.organograma_editing import (build_initial_organogram_xlsx,
                                             build_updated_organogram_xlsx)
-from ..services.workflow import AuditActor
+from ..services.workflow import AuditActor, registrar_exclusao_importacao
 from .base import (DeterministicOrderingFilter, PermissionedViewSetMixin,
                    ProtectedDestroyMixin, spreadsheet_download_response)
 
@@ -227,12 +227,25 @@ class ImportacaoPlanilhaViewSet(
     @transaction.atomic
     def perform_destroy(self, instance):
         """Exclui fisicamente a importação, seu arquivo e os itens em cascata."""
+        try:
+            instance = ImportacaoPlanilha.objects.select_for_update().get(pk=instance.pk)
+        except ImportacaoPlanilha.DoesNotExist as exc:
+            raise NotFound("A importação não existe mais.") from exc
         if instance.idconjuntolotacao_id is not None:
             raise serializers.ValidationError(
                 "Importações vinculadas a um conjunto são históricas e não podem "
                 "ser excluídas. Cancele o conjunto quando necessário."
             )
-        super().perform_destroy(instance)
+        identificador = instance.pk
+        _total, quantidades = super().perform_destroy(instance)
+        registrar_exclusao_importacao(
+            instance, identificador=identificador, quantidades=quantidades,
+            ator=AuditActor(
+                user_id=self.request.user.pk,
+                user_name=self._resolve_user_name(self.request.user),
+            ),
+            correlacao=self.request.headers.get("X-Correlation-ID"),
+        )
 
     @extend_schema(
         request=ImportacaoPlanilhaSerializer,

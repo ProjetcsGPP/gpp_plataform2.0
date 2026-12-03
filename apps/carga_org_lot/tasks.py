@@ -14,6 +14,7 @@ from .models import (
     StatusEventoOperacional,
 )
 from .services.integration_events import record_operational_event
+from .services.despacho_organograma import despachar_envio_organograma
 from .services.cliente_iam import (
     IAMIndisponivel,
     PermissaoIAMNegada,
@@ -165,6 +166,13 @@ def monitorar_envios_organograma():
         .filter(Q(datproximaconsulta__isnull=True) | Q(datproximaconsulta__lte=now))
         .values_list("pk", flat=True)
     )
-    for envio_id in ids:
-        processar_envio_organograma.delay(envio_id)
-    return {"agendados": len(ids)}
+    agendados = sum(
+        despachar_envio_organograma(
+            envio_id, publicador=processar_envio_organograma.delay, origem="MONITOR",
+        )
+        for envio_id in ids
+    )
+    resultado = {"agendados": agendados}
+    if agendados != len(ids):
+        resultado["despachos_nao_confirmados"] = len(ids) - agendados
+    return resultado

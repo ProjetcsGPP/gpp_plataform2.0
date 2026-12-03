@@ -4,7 +4,7 @@
 repositório
 **Autoridade:** coordenação transversal; não substitui ADR, OpenAPI, contrato
 de fonte ou documentação operacional detalhada
-**Última revisão:** 2026-12-01
+**Última revisão:** 2026-12-03
 
 Esta pasta é a referência comum mantida no repositório backend. Chats e equipes
 que trabalhem em qualquer aplicação afetada devem consultar estes documentos
@@ -24,11 +24,11 @@ contrato, fase, bloqueio ou critério de aceite transversal mudar.
 | [BACKEND_APPLICATION_ISOLATION_E2_READINESS.md](./BACKEND_APPLICATION_ISOLATION_E2_READINESS.md) | Contrato local de vivacidade e prontidão, tratamento de dependências e evidências do primeiro incremento E2 |
 | [BACKEND_APPLICATION_ISOLATION_E3_EXECUCAO.md](./BACKEND_APPLICATION_ISOLATION_E3_EXECUCAO.md) | Manifesto/preflight dos quatro perfis e partida/parada/reinício em primeiro plano, com filas exclusivas e locks locais; sem ativação ou substituição de supervisão operacional |
 | [BACKEND_APPLICATION_ISOLATION_E5_COMPATIBILIDADE.md](./BACKEND_APPLICATION_ISOLATION_E5_COMPATIBILIDADE.md) | Matriz A/B por commits reais, rollback individual HTTP e mensagens Celery entre registros de duas revisões; limites de dependências, dados, WebSocket e elegibilidade operacional |
-| [BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md](./BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md) | Incrementos de efeitos autorizados em Carga/Publicações: organograma, visões, catálogo/inclusão em lote e coletas E-Docs, importação/reconciliação E-Flow, workflow editorial/concorrência, autoria e limpeza dos schemas de teste; cobertura e pendências explícitas |
+| [BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md](./BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md) | Incrementos de efeitos autorizados em Carga/Publicações: organograma, visões, catálogo/inclusão em lote e coletas E-Docs, importação/reconciliação E-Flow, workflow editorial, cadastros/vigências e composição de permissões antes da gravação; inventário de 58 mutações Carga, processo/conjuntos, importações, exclusão auditada, exclusão lógica e trilha cadastral de Patriarca, PUT/subárvores/disputas de organograma, preparação atômica do envio e trilha negativa IAM; retenção independente continua pendente; garantias locais de revisão não constituem conclusão de lotação ou aceite PRODEST |
 | [BACKEND_MONITOR_OBSERVABILITY_REQUIREMENTS.md](./BACKEND_MONITOR_OBSERVABILITY_REQUIREMENTS.md) | Objetivo do futuro Monitor: sinais de vida/saúde e cobertura dos métodos de negócio e IAM; questões de contrato e instrumentação ainda pendentes, sem construção do Monitor nesta etapa |
 | [BACKEND_APPLICATION_ISOLATION_I0_INVENTORY.md](./BACKEND_APPLICATION_ISOLATION_I0_INVENTORY.md) | Inventário estático I0 de acoplamentos e contratos propostos para saúde e autorização entre serviços; registra pendências antes da extração de Carga |
 | [BACKEND_IAM_DECISION_CONTRACT_V1.md](./BACKEND_IAM_DECISION_CONTRACT_V1.md) | Contrato interno v1 de decisão IAM para o piloto de Carga; endpoint inicialmente desativado, segurança M2M, respostas e gates antes do cutover |
-| [BACKEND_CARGA_CELERY_INVENTORY.md](./BACKEND_CARGA_CELERY_INVENTORY.md) | Inventário das tarefas de Carga e regra de encerramento local por revogação, preservando a resposta já recebida da PRODEST |
+| [BACKEND_CARGA_CELERY_INVENTORY.md](./BACKEND_CARGA_CELERY_INVENTORY.md) | Inventário das tarefas de Carga, encerramento local por revogação e despacho pós-commit recuperável pelo mesmo ID, preservando a resposta da PRODEST e a reserva contra reenvio externo; aceite HTTP local não confirma entrega ao broker |
 | [FRONTEND_IAM_INDISPONIBILIDADE.md](./FRONTEND_IAM_INDISPONIBILIDADE.md) | Contrato implementado de erro e orientação de interface para Carga, Publicações, WebSocket, tarefas e Portal público quando o IAM ou um serviço fica indisponível |
 
 ## Protocolo obrigatório para chats e equipes

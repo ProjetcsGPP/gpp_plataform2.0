@@ -221,7 +221,7 @@ class ProcessoCargaInicialResumoSerializer(AuditableModelSerializer):
 class CriarOrganogramaInicialSerializer(serializers.Serializer):
     idpatriarca_id = serializers.PrimaryKeyRelatedField(
         source="idpatriarca",
-        queryset=Patriarca.objects.all(),
+        queryset=Patriarca.objects.filter(excluido_em__isnull=True),
     )
     strreferencia = serializers.CharField(
         required=False,
@@ -251,7 +251,7 @@ class ImportacaoPlanilhaSerializer(AuditableModelSerializer):
     )
     idpatriarca_id = serializers.PrimaryKeyRelatedField(
         source="idpatriarca",
-        queryset=Patriarca.objects.all(),
+        queryset=Patriarca.objects.filter(excluido_em__isnull=True),
     )
     idtipocarga_id = serializers.PrimaryKeyRelatedField(
         source="idtipocarga",
@@ -425,7 +425,14 @@ class ImportacaoPlanilhaSerializer(AuditableModelSerializer):
             )
         return arquivo
 
+    def _preservar_opcao_inicial_omitida(self, attrs):
+        # O PUT injeta o default mesmo sem envio do campo. O valor persistido
+        # só pode ser escolhido no processamento inicial, nunca apagado aqui.
+        if self.instance is not None and "criar_unidades_espelho" not in self.initial_data:
+            attrs.pop("flgcriarunidadesespelho", None)
+
     def validate(self, attrs):
+        self._preservar_opcao_inicial_omitida(attrs)
         if self.instance is None and "arquivo" not in attrs:
             raise serializers.ValidationError(
                 {"arquivo": "O arquivo da planilha é obrigatório."}

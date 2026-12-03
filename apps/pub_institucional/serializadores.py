@@ -271,13 +271,15 @@ class SerializadorMunicipioEdocs(serializers.ModelSerializer):
         return dados
 
     def get_acoes_disponiveis(self, objeto) -> list[str]:
-        if not self.context.get("pode_alterar"):
-            return []
-        acoes = ["corrigir_cadastro"]
+        acoes = []
+        if self.context.get("pode_corrigir_cadastro"):
+            acoes.append("corrigir_cadastro")
         patriarca = self.context.get("patriarcas_por_codigo", {}).get(
             objeto.codigo_ibge
         )
-        if patriarca is None or not hasattr(patriarca, "implantacao_edocs_observada"):
+        if self.context.get("pode_alterar") and (
+            patriarca is None or not hasattr(patriarca, "implantacao_edocs_observada")
+        ):
             acoes.append("alterar_situacao")
         return acoes
 

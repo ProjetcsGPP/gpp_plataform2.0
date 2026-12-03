@@ -265,6 +265,13 @@ não fecha os gates de ativação. A próxima sequência do backend é:
 
 ### Matriz de testes para o próximo gate
 
+Complemento de 02/12: a [matriz E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md)
+registra seis mutações de Municípios/Patriarcas, quatro disputas concorrentes,
+rollback de implantação observada e a correção da consulta IAM tardia também
+em divergências, coletas mensais e preferências. Os 438 testes dirigidos incluem
+regressão editorial, guardas e prévia GET; não encerram o gate de todos os endpoints,
+trilha de negativas, transporte real, Monitor ou ativação operacional.
+
 Complemento editorial de 01/12: a [matriz E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md)
 agora detalha efeitos/auditoria/rollback das oito mutações editoriais. Há três
 disputas reais em duas transações PostgreSQL (publicar, abrir substituição e

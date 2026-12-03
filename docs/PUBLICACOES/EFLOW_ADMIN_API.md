@@ -94,6 +94,14 @@ A preferência define apenas qual resultado a interface abre primeiro. Os dois
 resultados continuam disponíveis e não são recalculados, removidos ou
 sobrescritos. Ela também não seleciona conteúdo de uma publicação futura.
 
+A permissão auxiliar que alimenta `acoes_disponiveis` é resolvida antes de
+inicializar/alterar a preferência, inclusive no `GET minha/`. Falha IAM retorna
+`503` sem criar preferência ou evento; negar a própria alteração no `PATCH`
+retorna `403` antes da gravação. Um leitor autorizado ainda pode consultar/
+inicializar a preferência sem direito de alteração, recebendo ações vazias.
+Não há cache dessas decisões entre requisições. Ver o
+[incremento E5 de cadastros/apresentação](../SHARED/BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
+
 ## 4. Perfis e indicadores canônicos
 
 Cada coleta concluída possui exatamente dois resultados fechados:

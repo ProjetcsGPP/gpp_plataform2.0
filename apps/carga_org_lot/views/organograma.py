@@ -13,6 +13,7 @@ from drf_spectacular.utils import (
 )
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 
 from common.mixins import AuditableMixin
@@ -22,6 +23,7 @@ from ..exceptions import SubtreeDeletionConfirmationRequired
 from ..models import (
     EnvioOrganogramaProdest,
     EventoIntegracaoProdest,
+    ImportacaoPlanilha,
     ItemOrganograma,
     StatusEnvioOrganograma,
 )
@@ -47,6 +49,7 @@ from ..services.organogram_submission import (
     refresh_submission_report,
     refresh_submission_status,
 )
+from ..services.despacho_organograma import despachar_envio_organograma
 from ..services.organograma_editing import (
     deletion_impact,
     get_subtree_descendants,
@@ -108,6 +111,37 @@ class ItemOrganogramaViewSet(
         "destroy": "delete_itemorganograma",
         "impacto_exclusao": "view_itemorganograma",
     }
+
+    @staticmethod
+    def _bloquear_importacao(identificador):
+        # Mutex da árvore antes da validação e dos writes, não somente no
+        # registro tardio do histórico. Usar query sem joins anuláveis.
+        try:
+            return ImportacaoPlanilha.objects.select_for_update().get(pk=identificador)
+        except ImportacaoPlanilha.DoesNotExist as exc:
+            raise NotFound("A importação do organograma não existe mais.") from exc
+
+    def get_object(self):
+        item = super().get_object()
+        if self.action in {"update", "partial_update", "destroy"}:
+            self._bloquear_importacao(item.idimportacaoplanilha_id)
+            # Reaplicar queryset/permissão de objeto: o primeiro retrato pode
+            # ter mudado ou sido excluído enquanto se aguardava o bloqueio.
+            item = super().get_object()
+        return item
+
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        entrada = self.get_serializer(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        self._bloquear_importacao(entrada.validated_data["idimportacaoplanilha"].pk)
+        # A primeira validação resolve a referência; super().create valida
+        # novamente sob o bloqueio, com pai, siglas e árvore atuais.
+        return super().create(request, *args, **kwargs)
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -189,7 +223,7 @@ class ItemOrganogramaViewSet(
             ),
             details={"impacto": impact},
         )
-        item.delete()
+        super().perform_destroy(item)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @extend_schema(description="Calcula as unidades afetadas pela exclusão.")
@@ -269,12 +303,15 @@ class EnvioOrganogramaProdestViewSet(
 
     @extend_schema(
         request=SolicitarEnvioOrganogramaSerializer,
-        responses={201: EnvioOrganogramaProdestSerializer},
+        responses={202: EnvioOrganogramaProdestSerializer},
         description=(
             "Envia uma importação de organograma para a PRODEST. Use "
-            "dry_run=true para simulação e dry_run=false para envio definitivo."
+            "dry_run=true para simulação e dry_run=false para envio definitivo. "
+            "202 confirma a solicitação local persistida, não aceite da fila ou da PRODEST. "
+            "Acompanhe o ID retornado; não repita o POST diante de atraso no processamento."
         ),
     )
+    @transaction.atomic
     def create(self, request, *args, **kwargs):
         input_serializer = SolicitarEnvioOrganogramaSerializer(data=request.data)
         input_serializer.is_valid(raise_exception=True)
@@ -301,7 +338,9 @@ class EnvioOrganogramaProdestViewSet(
                 },
                 status=status.HTTP_409_CONFLICT,
             )
-        transaction.on_commit(lambda: processar_envio_organograma.delay(envio.pk))
+        transaction.on_commit(lambda: despachar_envio_organograma(
+            envio.pk, publicador=processar_envio_organograma.delay, origem="API",
+        ))
         output = self.get_serializer(envio)
         return Response(output.data, status=status.HTTP_202_ACCEPTED)
 

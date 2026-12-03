@@ -36,7 +36,7 @@ class DashboardCargaOrgLotView(APIView):
             {
                 "gerado_em": timezone.now(),
                 "resumo": {
-                    "patriarcas": Patriarca.objects.count(),
+                    "patriarcas": Patriarca.objects.filter(excluido_em__isnull=True).count(),
                     "processos_em_andamento": active.count(),
                     "processos_com_erro": all_submissions.filter(
                         strstatus="ERRO"

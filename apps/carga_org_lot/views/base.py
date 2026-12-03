@@ -49,7 +49,7 @@ class ProtectedDestroyMixin:
 
     def perform_destroy(self, instance):
         try:
-            instance.delete()
+            return instance.delete()
         except ProtectedError as exc:
             raise serializers.ValidationError(
                 "O registro não pode ser excluído porque está em uso."

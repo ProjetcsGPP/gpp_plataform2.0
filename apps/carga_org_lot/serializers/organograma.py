@@ -263,7 +263,7 @@ class SolicitarEnvioOrganogramaSerializer(serializers.Serializer):
 
 class ConsultarCargasIniciaisProdestSerializer(serializers.Serializer):
     patriarca = serializers.PrimaryKeyRelatedField(
-        queryset=Patriarca.objects.all(),
+        queryset=Patriarca.objects.filter(excluido_em__isnull=True),
     )
     limit = serializers.IntegerField(default=10, min_value=1, max_value=10)
 

@@ -55,3 +55,46 @@ o marco externo e antes da resposta: não há reenvio, e o bloqueio é auditado.
 Até esses pontos serem resolvidos, as flags remotas de Carga continuam desligadas e este piloto não deve ser interpretado como autorização para o cutover.
 
 Verificação local em 2026-11-23: 18 testes específicos de revogação/concorrência e 19 testes de integração PRODEST aprovados. Uma primeira execução ampla no banco permanente reutilizado apresentou falhas em cascata de preparação/limpeza de fixtures (`ProtectedError` em `StatusProgresso` e duplicidade de chaves). O primeiro teste falho, o arquivo `test_cargos.py` e a combinação de cargos com revogação passaram isoladamente; uma nova execução **serializada** de toda a suíte de Carga concluiu com **263 aprovados**. O episódio é compatível com interferência de execuções no mesmo banco reutilizado, mas a causa não foi comprovada. Como proteção, `conftest.py` passou a obter trava exclusiva no início de cada sessão PostgreSQL com `--reuse-db` e a recusar outra sessão antes da coleta; um teste automatizado e um ensaio com duas sessões confirmaram o bloqueio. Depois da proteção, a suíte de Carga mais o teste da trava concluiu com **264 aprovados**. A trava não substitui isolamento entre máquinas ou bancos diferentes. `manage.py check`, Pylint dos módulos alterados (10,00/10) e `git diff --check` aprovados neste incremento. A flag de revogação permanece desligada.
+
+## Complemento E5 — despacho pós-commit (03/12/2026)
+
+Este complemento trata a fronteira de publicação da tarefa, sem alterar
+autorização, reserva externa, nomes/filas ou ativar o piloto (`PUB-011`/`PUB-022`).
+
+- O POST de envios mantém `202` e o corpo existente, com o ID persistido.
+  Confirma **aceite local**, não recebimento pelo broker, início do worker ou
+  aceite da PRODEST. Não reenviar o POST porque o processamento demorou.
+- O callback após commit e o monitor usam o mesmo despachante local. Se o
+  publicador lançar exceção, ela não se transforma em rollback/erro HTTP de
+  uma solicitação já gravada. Não há nova chamada imediata ao publicador.
+  Retentativas internas do transporte Celery configuradas anteriormente não
+  foram modificadas. Exceção também pode significar confirmação perdida, não
+  recusa da mensagem.
+- Cada falha capturada gera log redigido e evento técnico
+  `DESPACHO_FILA_NAO_CONFIRMADO`, com origem `API` ou `MONITOR`, versão e
+  vínculos canônicos. Não grava exceção/traceback, URL ou credencial do broker.
+  O ator do evento é o sistema; o solicitante original do envio é preservado.
+  É consultável na API existente de eventos com visibilidade técnica, não um
+  novo estado do envio, falha da PRODEST ou notificação de revogação.
+- O evento não altera envio, lease, workflow ou fases, mesmo se um worker já
+  avançou ou a atividade foi encerrada. Não é publicado como mudança de estado
+  por WebSocket. Uma falha SQL ao auditar é isolada em transação própria e
+  produz `CARGA_AUDITORIA_DESPACHO_INDISPONIVEL` no log, sem prometer auditoria
+  que não foi salva. Se ambos os destinos falharem, a evidência dessa tentativa
+  de despacho pode faltar; a solicitação permanece no banco.
+- O monitor prossegue para os outros IDs. Seu resultado conserva
+  `{"agendados": N}` no caso normal e acrescenta
+  `"despachos_nao_confirmados": M` apenas quando houver falhas capturadas.
+  Um ID pode ter sido publicado mesmo sem confirmação; esses contadores não
+  provam consumo ou efeito remoto. A recuperação reenfileira o mesmo ID, sem
+  criar nova solicitação. O worker continua revalidando IAM e bloqueando POST
+  após `ENVIO_EXTERNO_INICIADO`.
+
+Não é outbox nem garantia de entrega exatamente uma vez. Morte do produtor
+entre commit e callback depende da varredura; é necessário broker/worker e
+Beat único operantes. Coletas de Publicações possuem outro ciclo de estados
+e não usam este helper de domínio; suas fronteiras pós-commit precisam de
+incremento próprio. Não implementa tarefas de lotação ou reconciliação remota.
+
+Evidências e incidente corrigido no ensaio:
+[décimo terceiro incremento E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).

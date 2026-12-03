@@ -1,6 +1,6 @@
 """Modelos do fluxo local de importação e validação."""
 
-from django.db import models
+from django.db import models, transaction
 
 from common.models import AuditableModel
 
@@ -16,7 +16,26 @@ from .choices import (
 )
 
 
+class ConsultaPatriarcas(models.QuerySet):
+    """Inclusive exclusões em lote são lógicas; relações históricas permanecem."""
+
+    def delete(self, *, usuario_id=None, usuario_nome=""):
+        total = 0
+        with transaction.atomic(using=self.db):
+            for patriarca in self.filter(excluido_em__isnull=True).order_by("pk"):
+                quantidade, _detalhes = patriarca.delete(
+                    using=self.db, usuario_id=usuario_id, usuario_nome=usuario_nome,
+                )
+                total += quantidade
+        return total, {self.model._meta.label: total}
+
+    delete.queryset_only = True
+
+
 class Patriarca(AuditableModel):
+
+    # Não filtrar o manager: FKs e consultas de auditoria precisam do cadastro.
+    objects = ConsultaPatriarcas.as_manager()
 
     idpatriarca = models.BigAutoField(primary_key=True)
 
@@ -32,8 +51,22 @@ class Patriarca(AuditableModel):
 
     idstatusprogresso = models.ForeignKey(StatusProgresso, on_delete=models.PROTECT)
 
+    excluido_em = models.DateTimeField(null=True, blank=True, editable=False, db_index=True)
+
+    def delete(self, using=None, keep_parents=False, *, usuario_id=None, usuario_nome=""):
+        """Compatível com Model.delete, mas nunca remove a linha ou seus filhos."""
+        # A assinatura padrão é preservada; não há remoção de pais físicos.
+        del keep_parents
+        from ..services.workflow import AuditActor, excluir_patriarca
+
+        return excluir_patriarca(
+            self, ator=AuditActor(usuario_id, usuario_nome), banco=using or self._state.db,
+        )
+
     class Meta:
         db_table = '"carga_org_lot"."tblpatriarca"'
+        base_manager_name = "objects"
+        default_manager_name = "objects"
 
 
 class ProcessoCargaInicial(AuditableModel):

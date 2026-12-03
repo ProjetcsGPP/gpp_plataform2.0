@@ -1,6 +1,6 @@
 # Execução do isolamento do backend — linha de base e próximos gates
 
-**Revisão:** 2026-12-01. **Estado:** plano de execução iniciado; sem ativação dos
+**Revisão:** 2026-12-03. **Estado:** plano de execução iniciado; sem ativação dos
 perfis separados, troca de proxy ou alteração de banco nesta etapa. Este
 documento atualiza a sequência operacional do
 [plano I0–I5](./BACKEND_APPLICATION_ISOLATION_PLAN.md) sem apagar seu histórico.
@@ -620,6 +620,231 @@ As contagens se sobrepõem. Flake8 aprovado; Pylint 9,98/10 com avisos legados
 de extensão/complexidade; check Django sem problemas, sem novas migrações no
 dry-run; OpenAPI zero erros/nove avisos de enums; diff e 66 links locais
 validados. Sem suíte completa do repositório, CI remoto ou aceite operacional.
+
+### Incremento E5 — cadastros e composição de apresentação (02/12/2026)
+
+Retomado após `175ca42`, com worktree inicialmente limpo. Reproduzido o risco
+IAM após gravação em Municípios/Patriarcas e, na mesma varredura, em decisões
+de divergência, coleta mensal e preferência E-Flow (inclusive GET inicial).
+O adaptador administrativo existente de Publicações agora resolve as decisões
+auxiliares antes do handler e as reaproveita somente na própria requisição.
+Guarda, cookie exato e cliente IAM não mudam; API pública continua independente.
+
+Corrigida a permissão de `corrigir_cadastro` na lista de ações e a autoria de
+encerramento das vigências, tanto manual quanto pela implantação observada.
+Novos testes exercitam seis mutações, rollback/SQL, negações, callbacks, quatro
+disputas concorrentes e os demais consumidores de apresentação. A rodada
+dirigida final passou com **438 testes**, incluindo a regressão editorial
+anterior e dois casos de prévia GET (negação própria versus ação auxiliar).
+Regressão ampliada final: **800 aprovados**, incluindo Carga, Publicações,
+matriz IAM e proteção da limpeza, em `test_gpp_plataform`. Django check,
+dry-run de migrações, OpenAPI (zero erros/nove avisos de enum), Flake8 e Pylint
+também executados; não equivalem a teste remoto de transporte/ativação.
+Ver a [matriz E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md) para limites.
+
+Sem novos modelos/migrações, frontend, dados operacionais ou ativação. Faltam
+os demais endpoints de Carga, trilha das negativas, história completa das
+visões, observabilidade/Monitor e procedimentos finais; banco permanece em E6.
+
+### Incremento E5 — Carga e trilha negativa IAM (02/12/2026)
+
+Preservado o quinto incremento aberto. A leitura do roteador de Carga encontrou
+58 combinações mutáveis; a [matriz E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md)
+agora distingue guardas negativas, efeitos comprovados e lacunas por grupo.
+Corrigidas criação parcial de Patriarca/processo sem histórico atômico e
+repetição concorrente de homologação que reabria estado já confirmado.
+Acrescentados rollback SQL, ativação/substituição dos dois conjuntos e duas
+disputas PostgreSQL; não alterado o escopo por proprietário.
+
+Nos logs existentes do produtor IAM, ação técnica validada e aplicação fixa
+passam a acompanhar resultado/indisponibilidade. Testes contemplam os três
+consumidores e atividades de Carga/Publicações; seis casos percorrem o HTTP
+da app até a decisão interna e comprovam `401/403/503` sem entrar na mutação.
+65 testes dirigidos passaram; transporte in-process não comprova rede real.
+Regressão ampliada final: **967 aprovados**, sem falhas/skips reportados,
+incluindo contratos/guardas dos três consumidores, em `test_gpp_plataform`.
+Nenhum contrato JSON, configuração, modelo ou migração alterado. Retenção de
+tentativas por objeto e negativas locais continuam pendentes; banco em E6.
+
+### Incremento E5 — importações e maturidade de lotação (02/12/2026)
+
+O responsável reafirmou que lotação ainda está em desenvolvimento; somente o
+organograma foi testado parcialmente com a PRODEST. Ensaios de lotação desta
+sequência são locais/simulados e não a tornam concluída, homologada ou pronta
+para uso externo. Preservar essa distinção nas próximas entregas e na release.
+
+Novos testes priorizam upload/inicial/PUT/PATCH/DELETE de organograma. Corrigida
+a omissão de opção inicial no PUT, sem permitir editar arquivo/opção imutáveis.
+Na revisão local de lotação, corrigidos snapshot posterior/autoria, vínculo de
+alternativa/organograma e verificação de pendências antes da incorporação.
+Falhas SQL e de auditoria cobrem rollback inclusive de aprendizado de cargos.
+52 testes dirigidos passaram; fontes e limites na
+[matriz E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
+Regressão ampliada final: **1.019 aprovados** em `test_gpp_plataform`, incluindo
+os contratos/guardas IAM anteriores e as novas provas locais. Sem CI remoto
+ou ensaio de integração externa nesta rodada.
+
+Na conclusão desse incremento ainda não havia evento de exclusão de importação
+nem histórico completo de edição dos seus metadados. O incremento seguinte
+trata o DELETE da API, sem fechar retenção independente ou histórico de edição;
+não usar a preservação do histórico antigo como prova da exclusão.
+Concorrência completa de lotação e suas regras funcionais continuam pendentes,
+sem alterar integrações, filas, configurações operacionais ou modelo/banco.
+
+### Incremento E5 — auditoria da exclusão de importações (02/12/2026)
+
+Complemento ao sétimo incremento: o DELETE de importação agora registra
+`IMPORTACAO_EXCLUIDA` no histórico existente do processo, com ator, metadados
+mínimos e contagens reais da cascata. Exclusão e evento são atômicos; bloqueio
+de linha impede dois eventos de sucesso para DELETEs concorrentes. Proteções
+de conjunto/referências permanecem. O log de sucesso é posterior ao commit;
+não se usa evento PRODEST para essa operação local.
+
+23 novos casos de auditoria e 26 de importação passaram na execução dirigida.
+Fontes e limites na [matriz E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
+A lacuna anterior fica resolvida somente para esse caminho da API: o histórico
+ainda pode ser removido pela cascata do Patriarca. Retenção independente,
+exclusões diretas ORM/admin e histórico completo de edição seguem pendentes.
+Sem nova migração, integração externa, mudança operacional ou conclusão da
+lotação; banco/separação física permanecem em E6.
+
+Regressão final ampliada: **1.042 aprovados em 228,41 s** no banco exclusivo
+`test_gpp_plataform`, sem falhas/skips reportados. Flake8 aprovado, Pylint
+10/10 nos cinco Python do incremento, Django check e migrações sem pendências;
+OpenAPI com zero erros/nove avisos de enums. Quatro documentos/72 links locais
+válidos e diff sem problemas. Não equivale a CI remoto ou aceite PRODEST.
+
+### Incremento E5 — exclusão lógica de Patriarca (02/12/2026)
+
+Por decisão do responsável, Patriarca de Carga não deve ser removido
+fisicamente. API, modelo e QuerySet passam a marcar `excluido_em` e auditar
+`PATRIARCA_EXCLUIDO`, sem apagar processos, vínculos ou eventos anteriores.
+Listagem, novas seleções e contador do dashboard excluem o cadastro marcado;
+relações históricas continuam legíveis. Permissão/rota de DELETE preservadas,
+sem restauração automática ou cancelamento de atividade externa.
+
+Migração aditiva `0022_patriarca_exclusao_logica` aplicada somente em
+`test_gpp_plataform`; banco principal permanece sem alteração nesta entrega.
+Antes de ativação, aplicar pelo perfil autorizado e revisar rollback/coexistência:
+o binário antigo ainda permite exclusão física e remover a coluna perde os
+marcadores. Banco/separação física permanecem por último em E6. Retenção do
+próprio processo e demais mutações não estão automaticamente concluídas.
+Fontes, testes e ressalvas na [matriz E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
+
+Reproduzida/corrigida também a gravação de um formulário validado antes da
+exclusão: atualização relê/bloqueia o cadastro e retorna `404` se já excluído.
+Regressão final: **1.119 aprovados em 235,49 s** em `test_gpp_plataform`,
+incluindo 91 dirigidos, fronteiras e histórico/bloqueios de migração. Flake8
+aprovado e Pylint 9,97/10; avisos remanescentes de complexidade/tamanho/fixture
+registrados na matriz. Sem ativação operacional ou validação externa.
+Django check e verificações globais de migrações aprovados no banco de testes;
+OpenAPI com zero erros/nove avisos de enums. A aplicação da 0022 no banco
+principal permanece pendente e deve anteceder o uso do código novo.
+
+### Incremento E5 — edição concorrente de organograma (03/12/2026)
+
+Tratado o próximo item de mutações: PUT dedicado, exclusão de subárvore e
+disputas de edição/inclusão/exclusão. Seis falhas reproduzidas incluíram
+impasse real no PostgreSQL, perda de campos, recriação após DELETE, auditoria
+duplicada e erros não controlados de proteção/unicidade. Corrigida a ordem de
+bloqueio da importação antes da validação/escrita; objeto/payload são relidos
+sob bloqueio. Proteção de descendente usa a tradução `400` existente.
+
+43 dirigidos passaram, incluindo 27 novos casos e seis disputas em conexões
+reais do banco de testes. [Matriz e limites E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
+IAM continua simulado nesta prova; nada foi enviado à PRODEST. Lotação não
+está concluída e foi usada somente como referência local de proteção.
+Não há nova migração/configuração. A 0022 ainda precisa de aplicação
+autorizada no banco principal antes do código da exclusão lógica ser usado;
+banco físico/ativação permanecem por último, em E6. Os demais escritores e
+mutações não ficam automaticamente certificados pelo bloqueio desta API.
+
+Regressão ampliada final: **1.146 aprovados em 251,17 s** no banco de testes,
+sem falhas/skips reportados. Flake8 aprovado, Pylint 10/10 nos dois Python do
+incremento, quatro documentos/78 links válidos e diff sem problemas. Sem
+suíte integral/CI remoto, commit ou push; alterações anteriores preservadas.
+Django check e verificações globais de migrações passaram exclusivamente no
+banco de testes. OpenAPI validado: zero erros e nove avisos de nomes de enums.
+
+### Incremento E5 — revisão cadastral PUT/PATCH de Patriarca (03/12/2026)
+
+Implementada a trilha `PATRIARCA_ALTERADO` no histórico existente: ator IAM,
+allowlist cadastral antes/depois e log pós-commit. Edição e evento são atômicos;
+processo encerrado não é reaberto. Corrida de UUID único agora retorna `400`
+controlado, sem mascarar erro SQL não relacionado. Sem nova migração/campo
+obrigatório, mudança de permissão, IAM compartilhado ou regra de lotação.
+
+90 dirigidos passaram, incluindo 24 novos casos e duas disputas PostgreSQL.
+[Evidências e limites E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
+Unicidade global case-insensitive de sigla entre registros distintos ainda
+exige revisão de dados/proteção canônica: bloqueio de uma linha não a garante.
+Escritas externas ao serializer e retenção independente não estão certificadas.
+A 0022 anterior permanece pendente no banco principal; dados/ativação seguem
+por último em E6, sem ação operacional nesta rodada.
+
+Regressão ampliada desse incremento: **1.170 aprovados em 253,81 s**, sem
+falhas/skips reportados. Flake8 aprovado e Pylint 10/10 nos três Python;
+sequência prossegue na preparação local do envio de organograma.
+
+### Incremento E5 — atomicidade da preparação do envio (03/12/2026)
+
+Prosseguindo após o incremento cadastral por autorização do responsável,
+reproduzidas gravações parciais quando falhava evento operacional ou
+serialização da resposta de envio. Serviço de preparação e POST agora
+envolvem seus efeitos locais em transações; callbacks são descartados no
+rollback e a tarefa continua recebendo só o ID após commit. Não há transação
+aberta atravessando a execução externa, nova tarefa de lotação ou retry remoto.
+OpenAPI passa a documentar o `202` que a API já retornava.
+
+41 dirigidos aprovados (22 novos/19 regressões com PRODEST simulado);
+[fontes e limites na matriz E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
+Falha de publicação no broker **após commit** é outra fronteira, ainda
+pendente de tratamento HTTP/auditoria e ensaio representativo: registro pode
+existir apesar de erro de resposta, sem autorizar repetir POST automaticamente.
+Monitor existente não equivale a outbox nem a garantia de operação real.
+Banco principal, migração 0022, configuração e ativação permanecem fora desta
+entrega. Não conclui lotação, integração remota ou gate geral de mutações.
+
+Fechamento conjunto dos incrementos cadastral/preparação: **1.192 aprovados
+em 276,87 s**, sem falhas/skips reportados, na regressão ampliada do banco de
+testes; não é suíte integral ou CI remoto. Flake8 aprovado e Pylint **10/10**
+nos seis Python. Django check e verificações de migrações passaram somente
+em `test_gpp_plataform`, sem aplicar/reverter migração. OpenAPI validado com
+zero erros/nove avisos de enums e resposta `202` conferida no POST de envio.
+Quatro documentos/84 links válidos e diff sem problemas. Sem frontend,
+serviço ativado, ensaio externo, commit ou push; trabalho anterior preservado.
+
+### Incremento E5 — despacho pós-commit e recuperação de fila (03/12/2026)
+
+O POST de organograma conserva `202`/ID quando o publicador falha após commit,
+com evento técnico e log redigidos. O monitor não aborta os demais envios;
+retoma os mesmos IDs sem alterar guarda IAM/reserva externa. O evento não
+regride o estado/fluxo de um worker que já recebeu a mensagem. Não é outbox,
+novo estado, envio de lotação ou aceite remoto. Contrato detalhado no
+[inventário Celery](BACKEND_CARGA_CELERY_INVENTORY.md).
+
+14 novos casos dirigidos aprovados, incluindo dois com Redis e worker reais
+descartáveis, IAM/PRODEST substituídos e banco `test_gpp_plataform`. A primeira
+versão do ensaio reutilizou o broker do ambiente; duas mensagens próprias
+foram encontradas pendentes e movidas atomicamente para quarentena recuperável,
+sem purge ou consumo. A fixture agora fixa/valida URLs de leitura/escrita e
+porta efetiva antes de publicar. O
+[relatório E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md) registra IDs,
+contenção, reexecução e limites, sem declarar ausência de efeito no broker
+compartilhado. Sem alteração de configuração, banco principal, frontend ou
+migração operacional; despacho de Publicações permanece em incremento próprio.
+
+Revalidação ampliada: **1.206 aprovados em 290,31 s**, sem falhas/skips,
+incluindo os 14 novos casos. Antes do checkpoint solicitado pelo responsável,
+revisados os 50 arquivos E5 pendentes; sem alteração fora de escopo. Flake8
+aprovado nos 39 Python; Pylint conjunto **9,98/10**, com avisos de tamanho e
+complexidade preservados (cinco Python do despacho: **10/10**). Django check,
+verificações de migrações no banco de testes e OpenAPI passaram; permanecem
+nove avisos de nomes de enums. Onze Markdown/114 links válidos e diff limpo.
+Configuração local/credenciais não integram o checkpoint; verificação de
+segredos foi direcionada, pois Gitleaks não está instalado localmente. Sem
+auditoria nova de dependências, suíte integral ou CI remoto. Publicação é da
+branch de trabalho, não merge na main, release ou autorização operacional.
 
 ## Gates transversais e parada segura
 
