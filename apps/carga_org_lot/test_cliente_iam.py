@@ -82,7 +82,8 @@ def test_timeout_nao_autoriza():
 
 @override_settings(**CONFIGURACAO)
 def test_resposta_malformada_nao_autoriza():
-    with patch("apps.carga_org_lot.services.cliente_iam.requests.post", return_value=SimpleNamespace(status_code=200, json=lambda: {"versao": 1, "resultado": "AUTORIZADO"})):
+    resposta = SimpleNamespace(status_code=200, json=lambda: {"versao": 1, "resultado": "AUTORIZADO"})
+    with patch("apps.carga_org_lot.services.cliente_iam.requests.post", return_value=resposta):
         with pytest.raises(IAMIndisponivel):
             decidir_acesso_remoto(credenciais=CREDENCIAIS, permissao="view_importacaoplanilha")
 
@@ -132,7 +133,10 @@ def test_iam_anterior_sem_nome_continua_aceito_no_piloto_local():
 
 @override_settings(**CONFIGURACAO)
 def test_negativa_sem_usuario_conhecido_nao_e_tratada_como_403():
-    with patch("apps.carga_org_lot.services.cliente_iam.requests.post", return_value=_resposta("NEGADO", usuario_id=None)):
+    with patch(
+        "apps.carga_org_lot.services.cliente_iam.requests.post",
+        return_value=_resposta("NEGADO", usuario_id=None),
+    ):
         with pytest.raises(IAMIndisponivel):
             decidir_acesso_remoto(credenciais=CREDENCIAIS, permissao="view_importacaoplanilha")
 
@@ -204,7 +208,10 @@ def test_destino_invalido_nao_recebe_sessao(url):
     postar.assert_not_called()
 
 
-@override_settings(IAM_URL_CARGA="http://exemplo.org/interno/iam/v1/decisoes/", IAM_TOKEN_SERVICO_CARGA=CONFIGURACAO["IAM_TOKEN_SERVICO_CARGA"])
+@override_settings(
+    IAM_URL_CARGA="http://exemplo.org/interno/iam/v1/decisoes/",
+    IAM_TOKEN_SERVICO_CARGA=CONFIGURACAO["IAM_TOKEN_SERVICO_CARGA"],
+)
 def test_url_http_externa_e_bloqueada_antes_de_enviar_sessao():
     with patch("apps.carga_org_lot.services.cliente_iam.requests.post") as postar:
         with pytest.raises(IAMIndisponivel):

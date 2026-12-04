@@ -464,9 +464,7 @@ class LogoutView(APIView):
         tags=["0 - Autenticação"],
     )
     def post(self, request):
-        session_key = request.session.session_key
-
-        AccountsSession.objects.filter(
+        sessoes_revogadas = AccountsSession.objects.filter(
             user=request.user,
             revoked=False,
         ).update(
@@ -475,7 +473,8 @@ class LogoutView(APIView):
         )
 
         security_logger.info(
-            "LOGOUT user_id=%s session_key=%s", request.user.id, session_key
+            "LOGOUT user_id=%s sessoes_revogadas=%s",
+            request.user.id, sessoes_revogadas,
         )
 
         logout(request)

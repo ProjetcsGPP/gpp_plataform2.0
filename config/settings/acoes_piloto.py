@@ -2,10 +2,12 @@
 
 # pylint: disable=wildcard-import,unused-wildcard-import
 from .development import *  # noqa: F401,F403
+from .development import IAM_URL_ACOES, INSTALLED_APPS, MIDDLEWARE
 
 INSTALLED_APPS = [app for app in INSTALLED_APPS if app != "debug_toolbar"]
 MIDDLEWARE = [
-    item for item in MIDDLEWARE
+    item
+    for item in MIDDLEWARE
     if item != "debug_toolbar.middleware.DebugToolbarMiddleware"
 ]
 

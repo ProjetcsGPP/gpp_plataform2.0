@@ -807,7 +807,12 @@ class VisaoColetaMensalEdocs(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSe
     @extend_schema(
         request=SerializadorSolicitacaoColetaMensalEdocs,
         responses={status.HTTP_202_ACCEPTED: SerializadorColetaMensalEdocs},
+        description=(
+            "202 confirma a revisão persistida localmente, não o recebimento pela fila. "
+            "Acompanhe o ID retornado; falha de despacho é registrada na auditoria."
+        ),
     )
+    @transaction.atomic
     def create(self, request, *args, **kwargs):
         entrada = SerializadorSolicitacaoColetaMensalEdocs(data=request.data)
         entrada.is_valid(raise_exception=True)
@@ -826,8 +831,13 @@ class VisaoColetaMensalEdocs(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSe
     @extend_schema(
         request=None,
         responses={status.HTTP_202_ACCEPTED: SerializadorColetaMensalEdocs},
+        description=(
+            "Registra o reencaminhamento da mesma revisão solicitada. "
+            "202 não confirma entrega ao broker nem início da execução."
+        ),
     )
     @action(detail=True, methods=["post"])
+    @transaction.atomic
     def reencaminhar(self, request, pk=None):
         coleta = self.get_object()
         try:

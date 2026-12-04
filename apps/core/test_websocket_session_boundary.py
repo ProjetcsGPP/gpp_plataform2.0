@@ -64,7 +64,8 @@ def test_fallback_websocket_recusa_usuario_sem_perfil_administrativo():
         patch("apps.core.middleware.websocket.AccountsSession") as sessoes,
         patch("apps.core.middleware.websocket.UserRole") as roles,
     ):
-        sessoes.objects.filter.return_value.select_related.return_value.order_by.return_value.first.return_value = sessao
+        consulta = sessoes.objects.filter.return_value.select_related.return_value.order_by.return_value
+        consulta.first.return_value = sessao
         roles.objects.filter.return_value.exists.return_value = False
         usuario, contexto = MiddlewareSessaoAplicacaoWebSocket.__dict__["_resolver"].func(
             middleware, _escopo("gpp_session_PORTAL=portal")

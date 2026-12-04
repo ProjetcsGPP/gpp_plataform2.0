@@ -727,7 +727,7 @@ def test_solicitacao_pendente_pode_ser_reencaminhada_sem_nova_revisao(
     agendamentos = []
     monkeypatch.setattr(
         "apps.pub_institucional.services.edocs_mensal._agendar_processamento",
-        agendamentos.append,
+        lambda coleta_id, **_kwargs: agendamentos.append(coleta_id),
     )
 
     recuperada = reencaminhar_coleta_mensal_edocs(
@@ -754,7 +754,7 @@ def test_api_reencaminha_solicitacao_pendente(
     )
     monkeypatch.setattr(
         "apps.pub_institucional.services.edocs_mensal._agendar_processamento",
-        lambda coleta_id: None,
+        lambda coleta_id, **_kwargs: None,
     )
     requisicao = APIRequestFactory().post(
         (f"/api/pub-institucional/coletas-mensais-edocs/{coleta.pk}/" "reencaminhar/"),
@@ -925,7 +925,7 @@ def test_recuperacao_de_solicitacao_revogada_encerra_sem_consultar_edocs(
     agendamentos = []
     monkeypatch.setattr(
         "apps.pub_institucional.services.edocs_mensal._agendar_processamento",
-        agendamentos.append,
+        lambda coleta_id, **_kwargs: agendamentos.append(coleta_id),
     )
     assert recuperar_coletas_mensais_edocs() == {
         "encontradas": 1, "reencaminhadas": 1,

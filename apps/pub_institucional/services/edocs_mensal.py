@@ -35,6 +35,7 @@ from apps.pub_institucional.services.patriarcas_edocs import (
     AtorAuditoriaEdocs, sincronizar_patriarcas_edocs)
 from apps.pub_institucional.services.implantacao_edocs import (
     registrar_implantacoes_observadas)
+from apps.pub_institucional.services.despacho_coleta_edocs import despachar_coleta_mensal_edocs
 from common.services.cliente_iam import (
     IAMIndisponivel, PermissaoIAMNegada, decidir_atividade_remota,
 )
@@ -131,13 +132,15 @@ def _revalidar_atividade(coleta, ator, etapa):
     )
 
 
-def _agendar_processamento(coleta_id) -> None:
-    transaction.on_commit(
-        lambda: signature(
+def _agendar_processamento(coleta_id, *, origem="API") -> None:
+    transaction.on_commit(lambda: despachar_coleta_mensal_edocs(
+        coleta_id,
+        publicador=lambda identificador: signature(
             "pub_institucional.processar_coleta_mensal_edocs",
-            args=(str(coleta_id),),
-        ).delay()
-    )
+            args=(identificador,),
+        ).delay(),
+        origem=origem,
+    ))
 
 
 @transaction.atomic
@@ -231,6 +234,7 @@ def reencaminhar_coleta_mensal_edocs(
         raise ErroColetaMensalEdocs(
             "Somente uma coleta ainda solicitada pode ser reencaminhada."
         )
+    origem = "MONITOR" if ator is None else "API"
     ator = ator or AtorAuditoriaEdocs(nome="recuperacao_automatica")
     coleta.atualizado_por_id = ator.usuario_id
     coleta.atualizado_por_nome = ator.nome
@@ -247,7 +251,7 @@ def reencaminhar_coleta_mensal_edocs(
         TipoEventoColetaMensalEdocs.REENCAMINHADA,
         "Solicitação mensal E-Docs reencaminhada para processamento.",
     )
-    _agendar_processamento(coleta.pk)
+    _agendar_processamento(coleta.pk, origem=origem)
     publicar_evento_edocs("edocs.mensal.coleta.reencaminhada", _resumo(coleta))
     return coleta
 

@@ -327,6 +327,25 @@ compara o catálogo sem aplicá-lo automaticamente e executa EDOC-01 a EDOC-04
 para a seleção congelada no instante da solicitação. As situações possíveis
 são `SOLICITADA`, `EXECUTANDO`, `SUCESSO` e `ERRO`.
 
+`202` confirma **aceite local**, não entrega ao broker. O mesmo vale em
+`POST /coletas-mensais-edocs/{uuid}/reencaminhar/`. Falha capturada no despacho
+após commit mantém a resposta com o ID/revisão existente e gera tentativa de
+auditoria `DESPACHO_PENDENTE`. Não repetir o POST de criação para compensá-la.
+Erro anterior ao commit, inclusive na serialização da resposta, desfaz os
+efeitos locais e não despacha. Não é transação distribuída ou confirmação de
+que o processamento terminou.
+
+O novo tipo de evento está em
+`GET /auditoria-coletas-mensais-edocs/?coleta_id={uuid}` e possui mensagem
+segura e `metadados: {"versao": 1, "origem": "API"}` (ou `MONITOR`). O ator é
+o sistema de despacho, sem substituir o criador da coleta. A interface deve
+apresentá-lo como aviso de transporte, **sem** transformar a situação em
+`ERRO`, limpar sessão ou reiniciar revisão já concluída. Se uma confirmação
+se perdeu após o broker aceitar, o worker pode ter avançado; revalidar o estado
+HTTP atual. O evento não modifica esse estado nem dispara mudança de situação
+por WebSocket. Falha da própria auditoria produz log redigido de contingência;
+não há garantia de evidência salva se banco e log estiverem indisponíveis.
+
 Uma nova solicitação da mesma competência cria a revisão seguinte e nunca
 sobrescreve resultados ou fontes anteriores. Duas revisões ativas da mesma
 competência são rejeitadas com `409`. Totais ausentes em uma resposta são
@@ -375,6 +394,10 @@ monitor executa a cada 60 segundos e considera recuperável uma solicitação se
 início há pelo menos 120 segundos. Esses intervalos são configuráveis por
 `GPP_EDOCS_RECOVERY_INTERVAL_SECONDS` e
 `GPP_EDOCS_REQUEST_STALE_SECONDS`.
+
+Se o despacho não for confirmado, o monitor não aborta as demais revisões.
+O contador `reencaminhadas` representa intenções locais aceitas, não recebimento
+pelo broker; o próximo ciclo respeita os mesmos intervalos e o mesmo UUID.
 
 Mensagens duplicadas são idempotentes: o worker somente inicia a coleta se o
 estado persistido ainda for `SOLICITADA`. Um registro `EXECUTANDO`, `SUCESSO`

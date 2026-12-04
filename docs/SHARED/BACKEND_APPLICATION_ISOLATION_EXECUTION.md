@@ -1,8 +1,9 @@
 # Execução do isolamento do backend — linha de base e próximos gates
 
-**Revisão:** 2026-12-03. **Estado:** plano de execução iniciado; sem ativação dos
-perfis separados, troca de proxy ou alteração de banco nesta etapa. Este
-documento atualiza a sequência operacional do
+**Revisão:** 2026-12-04. **Estado:** plano de execução iniciado; sem ativação dos
+perfis separados ou troca de proxy. Aplicações pontuais autorizadas: migrações
+de Carga `0022`/`0023` e Publicações `0016`/`0017` no banco principal, sem
+encerrar o gate de dados. Este documento atualiza a sequência operacional do
 [plano I0–I5](./BACKEND_APPLICATION_ISOLATION_PLAN.md) sem apagar seu histórico.
 Os resultados dos ensaios continuam nos contratos dos pilotos de
 [Carga](./BACKEND_CARGA_ISOLAMENTO_PILOTO.md) e
@@ -21,6 +22,141 @@ de banco, clone `_hml`, separação física de dados e cutover ficam **por últi
 O banco atual é compartilhado pelos perfis piloto e não há implantação
 institucional separada de produção/homologação. Nenhum teste ou perfil opt-in
 constitui autorização para ativação operacional.
+
+## Corte para demonstração — 04/12/2026
+
+O responsável definiu um ponto de corte para demonstrar a versão atual e
+retomar a conclusão do isolamento **depois da demonstração**. Isso não declara
+os gates FEC-01–FEC-06 encerrados. A candidata conserva a forma de execução
+atual; ativar processos isolados, mudar proxy, separar bancos ou construir o
+Monitor não são pré-requisitos desta apresentação nem ações autorizadas por
+esse corte.
+
+Escopo finito deste fechamento:
+
+1. Conferir/aplicar migrações pendentes compatíveis no banco principal:
+   **concluído**, somente Carga `0022`/`0023` e Publicações `0016`/`0017`.
+2. Revalidar o conjunto congelado em ambiente temporário, no banco exclusivo
+   de testes, com cobertura, lint, schema, dependências e segredos das fontes.
+3. Retirar somente `logs/security.log.1` do rastreamento, por autorização
+   explícita, preservando arquivo local, histórico e credenciais.
+4. Registrar resultados/limitações e fazer o commit autorizado na branch
+   atual. Push, PR, merge e ativação não foram executados por essa autorização.
+
+Não abrir novos incrementos funcionais neste corte. Falha efetiva de
+segurança, autorização, integridade ou execução encontrada na candidata deve
+ser tratada ou impedir seu aceite. O roteiro visual e o ensaio com os serviços
+em uso continuam distintos dos testes automatizados de backend; nenhum
+resultado local prova funcionamento completo da demonstração no frontend.
+
+### Resultado do corte
+
+**Candidata de backend validada para o ensaio da demonstração**, sem declarar
+o isolamento operacional concluído. A suíte integral foi executada em venv
+temporária com os requisitos do projeto e destino exclusivo
+`test_gpp_plataform`, mantendo a trava de `conftest.py`:
+
+```bash
+<python-da-candidata> -m pytest -q -o addopts='' --reuse-db --tb=line \
+  --show-capture=no --maxfail=5 --cov=apps --cov=common \
+  --cov-report=json:<relatorio-temporario> --cov-fail-under=80 \
+  --junitxml=<resultado-temporario>
+```
+
+- **3.030 aprovados, zero falhas/erros, dois skips e 20 avisos em 1.186,56 s**;
+  cobertura **89,99%**, acima dos 80% exigidos. XML confirmou 3.032 casos no
+  total; execuções dirigidas não se somam a esse resultado.
+- Skips: proxy Docker de porta fixa `58445` e backup/restauração/reversão em
+  banco descartável; opt-ins não habilitados nesta rodada. Os 20 avisos são
+  de `fork()` com processo multithread nos ensaios Python 3.12; sem ocultá-los
+  ou afirmar que constituem ensaio de backup/restauração aprovado.
+- Flake8 de `apps`, `common` e settings alterado aprovado; duas migrações
+  novas também verificadas explicitamente. ShellCheck: 14 scripts aprovados.
+  Pylint global de `apps`/`common` e settings alterado: **9,98/10**, acima do
+  limiar 7,5, com apontamentos não bloqueantes preservados. A primeira chamada
+  do Pylint falhou no bootstrap Django; reexecução com settings de teste
+  explícito e cache temporário concluiu normalmente, sem mudar as regras.
+- Django `check`, coerência modelos/migrações e `migrate --check` aprovados;
+  OpenAPI gerado/validado: **zero erros/nove avisos de enums**. Conferências do
+  schema usaram conexão somente de leitura no banco de testes. Aplicações no
+  banco principal permanecem limitadas às quatro migrações autorizadas.
+- Candidata temporária: `pip check` aprovado e auditoria de **120
+  distribuições sem alertas conhecidos ou omissões**. A primeira auditoria
+  detectou apenas o `pip` antigo fornecido pela criação da venv; ele foi
+  atualizado somente nessa candidata antes da auditoria final, sem ignorar IDs.
+- Depois da aprovação da suíte e da autorização específica, atualizados
+  **somente** `certifi==2026.11.20`, `Twisted==26.10.0` e
+  `virtualenv==21.14.13` na `.venv` local. `pip check` aprovado e auditoria
+  dessa venv: **101 distribuições, zero alertas conhecidos, zero omissões**.
+  Verificação dirigida na venv atualizada: **18 aprovados em 3,28 s**,
+  abrangendo sessões das quatro apps, API pública e HTTP entre processos.
+  Não houve reinício automático dos serviços.
+- Gitleaks 8.30.1 com checksum oficial conferido e calibração sintética:
+  diff preparado para commit sem achados com a configuração do projeto;
+  **22 fontes funcionais alteradas sem achados com regras padrão**, sem
+  exclusão de docs/testes aplicada a esse recorte. Não é varredura histórica
+  nova nem garantia universal de ausência de segredos.
+- `logs/security.log.1` retirado **somente do índice**, após autorização.
+  Arquivo local e conteúdo preservados por comparação antes/depois; regra
+  existente de ignore confirmada. Nenhuma rotação, reescrita de histórico ou
+  exclusão física do log. A correção atual do logout/representação de sessão
+  e suas regressões integram o commit; achados históricos seguem documentados.
+
+Documentação, links locais e diff foram conferidos. Fontes, testes,
+migrações, correções de dependências/segurança e este registro compõem o commit
+local autorizado na branch `feat/backend-isolamento-aplicacoes`. Sem push,
+PR, merge, alteração no frontend ou ativação dos perfis separados.
+
+**Antes da apresentação:** iniciar/reiniciar os processos pelo procedimento
+atual, por ação do operador, para carregar código e bibliotecas atualizados;
+conferir o frontend compatível e percorrer o roteiro visual com os dados
+existentes. Esse ensaio assistido ainda não foi executado nesta rodada. Não
+usar os testes com integrações sintéticas como aceite externo PRODEST/E-Docs.
+Após a demonstração, retomar FEC-01–FEC-06 a partir do estado abaixo, sem
+reabrir funcionalidades neste corte nem marcar gates pendentes como concluídos.
+
+## Lista finita de encerramento — 03/12/2026, atualizada em 04/12
+
+Esta lista organiza o restante de E5/E6, sem substituir as evidências dos
+incrementos nem declarar gates encerrados por contagem de testes. O objetivo
+é independência dos processos existentes, não concluir todas as funcionalidades
+das aplicações. Cada item só fecha com evidência identificada e seus limites;
+uma lacuna não pode ser silenciosamente transferida para o futuro.
+
+| ID | Bloco obrigatório | Critério de encerramento | Estado nesta revisão |
+| --- | --- | --- | --- |
+| FEC-01 | Mutações e autorização por objeto | Reconciliar todas as rotas mutáveis com testes de sucesso, validação, negativa IAM, integridade/escopo, auditoria e rollback aplicáveis; indicar explicitamente onde o legado não oferece trilha completa e decidir seu tratamento antes do aceite. | Parcial. Dezessete incrementos E5 comprovam fluxos específicos, ainda no worktree. Os oito CRUDs auxiliares/legados possuem trilha independente das 32 manutenções HTTP, com rollback, cascata auditada e concorrência. Após autorização específica, migrações de Carga 0022/0023 aplicadas e conferidas em gpp_plataform; sem ativação dos perfis isolados. Visões editoriais, auditoria de tentativas/outros escritores, históricos antigos e efeitos restantes continuam pendentes. |
+| FEC-02 | Validação global e segurança | Executar a suíte completa com o limiar de cobertura do CI, checks Django, coerência de migrações, schema, lint configurado, verificação de segredos e auditoria das dependências; registrar falhas/avisos e separar execução local de CI remoto. | Corte local validado: 3.030 aprovações, dois skips opt-in, cobertura 89,99%; checks/schema/lint aprovados. Candidata: 120 distribuições auditadas sem alertas/omissões; venv local atualizada sob autorização: 101 sem alertas/omissões e 18 testes dirigidos aprovados. Log retirado do índice com arquivo local preservado; diff/fontes funcionais sem novos achados. Gate global não encerrado: tratamento dos achados históricos, CI remoto e aceite operacional continuam distintos da candidata local. |
+| FEC-03 | Compatibilidade e retorno de binário | Escolher revisões elegíveis com os perfis atuais e repetir a matriz entre produtor/consumidores, HTTP/WS, API pública preenchida e tarefas; comprovar retorno individual sem reiniciar os demais ou repetir efeito externo. | Parcial. O ensaio A/B de 01/12 existe; a revisão A tem incompatibilidade WebSocket conhecida e não é destino operacional aprovado. Consolidar fontes atuais antes de selecionar os novos artefatos. |
+| FEC-04 | Observabilidade mínima do isolamento | Delimitar sinais/limiares e procedimento de resposta para serviço/IAM indisponível, fila represada, falha/ausência de worker e Beat duplicado; exercitar detecção e recuperação sem depender do futuro Monitor. | Pendente de delimitação e ensaio. Probes, logs e correlação existem, mas não equivalem a métricas/alertas operacionais aprovados. |
+| FEC-05 | Procedimentos de operação por serviço | Consolidar partida, parada, atualização, retorno e recuperação de tarefas com perfis/rotas/filas exclusivos; confirmar cookies próprios, um Beat, um escritor, comportamento público sem IAM e proteção de `/interno/`; revisar diferenças entre launcher de ensaio e supervisão de uso. | Parcial. Há runners e ensaios descartáveis; faltam consolidação final e definição explícita da configuração/topologia a ativar. Não ativar como consequência desta lista. |
+| FEC-06 | Dados e ativação — último bloco | Conferir constraints/grants/propriedade reais, migrações compatíveis, backup/restauração/rollback e neutralização de eventual clone; só depois, em janela autorizada, ativar por aplicação e observar as demais. | Retomada global após a demonstração, não dispensada. Aplicações pontuais autorizadas em 04/12: Carga 0022/0023 e Publicações 0016/0017 no banco principal, sem migrações pendentes na conferência posterior. Isso não aprova backup/restauração, rollback, grants, separação de dados ou cutover. |
+
+**Ordem prática:** iniciar a revalidação FEC-02 enquanto se fecha a matriz
+FEC-01; corrigir falhas reproduzidas sem refatoração ampla. Com as fontes
+consolidadas, fechar FEC-03; delimitar FEC-04 e consolidar FEC-05. FEC-06
+continua por último. Publicação Git, provisionamento, troca de configuração e
+ativação exigem autorização própria, não implícita no andamento dos testes.
+
+### Fora do escopo de conclusão deste isolamento
+
+- Construir o projeto Monitor e instrumentar universalmente todos os métodos:
+  segue o [alinhamento próprio](BACKEND_MONITOR_OBSERVABILITY_REQUIREMENTS.md).
+  Isso não dispensa o mínimo de FEC-04.
+- Concluir o negócio de lotação, suas futuras tarefas e aceite PRODEST:
+  lotação segue em desenvolvimento; organograma tem apenas validação externa
+  parcial. Os ensaios locais não mudam essa maturidade.
+- Criar intercâmbio de cadastros de patriarcas entre Carga, Publicações e IAM,
+  ampliar a gestão de IAM no Portal ou reformular Ações PNGI.
+- Implantar hosts distintos/TLS interno agora. O piloto permanece no mesmo
+  host/loopback; canal protegido interno é condição anterior a essa expansão.
+- Reconciliar automaticamente toda resposta perdida da PRODEST ou rever o
+  retry síncrono após `401`. Preservar a reserva durável e não repetir POST
+  externo sem contrato; evolução específica permanece posterior.
+
+Esses adiamentos já delimitados não incluem falhas novas de segurança,
+autorização, perda de dados ou funcionamento encontradas nos gates: estas
+devem ser diagnosticadas e resolvidas ou impedir o aceite correspondente.
 
 ### Fronteira de comunicação proposta para E1
 
@@ -845,6 +981,590 @@ Configuração local/credenciais não integram o checkpoint; verificação de
 segredos foi direcionada, pois Gitleaks não está instalado localmente. Sem
 auditoria nova de dependências, suíte integral ou CI remoto. Publicação é da
 branch de trabalho, não merge na main, release ou autorização operacional.
+
+### Incremento E5 — despacho da coleta mensal de Publicações (03/12/2026)
+
+POST de criação/reencaminhamento mensal inclui a serialização antes do commit.
+Depois dele, falha capturada do publicador mantém `202` e a mesma revisão, com
+evento de auditoria `DESPACHO_PENDENTE` e log redigido. O evento registra falta
+de confirmação no transporte, não estado/erro da execução; não regride o worker nem publica
+mudança de situação no WebSocket. Monitor continua nas demais revisões e
+contabiliza intenções locais, não ACKs. IAM, reserva PostgreSQL e API pública
+permanecem preservados. Catálogo e importação E-Flow não usam esse despacho.
+
+69 dirigidos aprovados (27 novos), incluindo dois ensaios com Redis/worker
+reais e clientes IAM/E-Docs sintéticos: recuperação por UUID, conclusão única
+ou revogação antes da fonte, e reentrega sem reinício. Runner final isola
+broker de leitura/escrita, porta, banco, caches, canais e logs. Migração `0017`
+registra apenas a nova choice de auditoria; não autoriza aplicação operacional.
+Ver [evidências e limites E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
+Não houve acesso ao broker compartilhado nesta rodada, novo retry remoto,
+mudança em Carga, frontend ou commit/push. Banco/ativação continuam em E6.
+
+Fechamento: **1.234 aprovados em 327,26 s**, sem falhas/skips na regressão
+ampliada, incluindo o plano atualizado de migração/reversão. Flake8 aprovado
+e Pylint **10/10** nos oito Python. Django/checks de migrações passaram só no
+banco de testes; SQL direto/reverso da `0017` não contém DDL/DML. OpenAPI sem
+erros, nove avisos de nomes de enums; novos eventos não mudam os quatro estados
+da coleta. Sete documentos/107 links válidos e diff sem problemas. Sem suíte
+integral/CI remoto, rollback real, migração no banco principal ou novo checkpoint.
+
+## Rodada de fechamento — FEC-02 (03/12/2026)
+
+A pedido do responsável, a lista FEC-01–FEC-06 acima delimita o encerramento,
+sem converter melhorias futuras em requisitos novos nem dispensar os gates
+aprovados. Worktree inicial preservado: incremento 14 de Publicações sobre
+`517aa49`, ainda sem novo commit/push. Esta rodada não ativa perfis, não
+altera `.env`, credenciais, frontend ou banco principal.
+
+### Qualidade global e correções limitadas aos testes
+
+- Flake8 de **todo `apps`** inicialmente encontrou 14 apontamentos em sete
+  módulos de testes do isolamento: oito linhas extensas, duas importações de
+  fixture consideradas não usadas e quatro colisões com os parâmetros das
+  funções. Corrigidos formatação e exposição explícita da fixture reutilizada,
+  sem mudar payload, asserção ou regra de autorização. Reexecução global:
+  zero apontamentos.
+- Pylint de **todo `apps`**, com settings de teste e `-j 1`: **9,98/10**,
+  aprovado no limiar de 7,5; sem `E`/`F`. Persistem avisos de complexidade e
+  ciclos internos de Carga, não uma nova dependência de Publicações em Carga.
+  A atribuição do aviso ao último módulo visitado não identifica seu domínio;
+  ler o caminho do ciclo antes de inferir acoplamento entre aplicações.
+- ShellCheck **0.9.0**, pelos scripts do projeto: **14 scripts aprovados**.
+  Radon `cc apps -nc -s` executado; classificações de complexidade são
+  diagnóstico, não refatoração ampla nem um limiar bloqueante novo.
+- Django `check` sem problemas. OpenAPI: **zero erros e nove avisos de nomes
+  de enums** já registrados. Settings apontados explicitamente para
+  `test_gpp_plataform`; artefato em `/tmp`, sem aplicação de migração.
+- `pip check`: nenhuma dependência instalada incompatível. Isso verifica
+  requisitos entre pacotes, não ausência de vulnerabilidades.
+
+Ferramentas ausentes foram instaladas somente em `/tmp` (Flake8 reutilizado,
+pip-audit/Radon), sem editar requirements nem atualizar a venv em uso. Pylint
+exige `DJANGO_SETTINGS_MODULE=config.settings.test`; a primeira chamada sem
+essa variável falhou no plugin antes de analisar os módulos e foi repetida
+corretamente. Nenhuma dessas falhas do executor foi tratada como prova do
+domínio ou ocultada por redução de limiar.
+
+### Suíte completa, diagnóstico e revalidação
+
+A tentativa inicial no executor sem acesso de rede local falhou na conexão
+PostgreSQL antes das asserções (2.561 erros de preparação em cascata); não
+houve diagnóstico de domínio a partir desse resultado. A sessão seguinte,
+com acesso local permitido e a trava de exclusividade preservada, executou
+toda a suíte configurada contra `test_gpp_plataform`:
+
+```bash
+.venv/bin/pytest -q -o addopts='' --reuse-db --tb=line --show-capture=no \
+  --maxfail=10 --cov=apps --cov=common --cov-report=term \
+  --cov-report=json:/tmp/gpp-isolamento-fechamento-20261203-cobertura.json \
+  --cov-fail-under=80
+```
+
+Resultado: **2.558 aprovados, uma falha, um erro de teardown e três skips**,
+em **1.059,80 s**. Cobertura de linhas/ramos segundo a configuração do
+projeto: **89,34%**, acima do mínimo de 80%; cobertura aprovada não torna
+uma execução com falha uma suíte aprovada. Os 20 avisos Python 3.12 são do
+uso de `fork` com processo multithread nos ensaios; continuam uma ressalva
+do executor, sem alegação de garantia operacional.
+
+Problemas reproduzidos e corrigidos **nos testes**, sem alterar o produto:
+
+1. O teardown de `envio_carga_pendente_ensaio` chamava o delete agora lógico
+   de Patriarca e depois tentava excluir seu `StatusProgresso`, corretamente
+   recusado por `PROTECT`. A fixture agora confirma o destino exclusivo de
+   testes e remove fisicamente **somente seu PK**, após os dependentes, como
+   já faz a limpeza controlada de Carga. Não cria caminho de exclusão física
+   em API/modelo/admin, nem remove vínculos alheios.
+2. O teste unitário de `sql_flush` usava `SimpleNamespace` sem cursor, embora
+   a introspecção de schemas tenha sido acrescentada ao backend de testes.
+   O mock agora delimita essa consulta; verifica que ela acontece no destino
+   de teste e **não** acontece no destino não-teste, preservando os asserts
+   de `CASCADE`. A prova com consulta PostgreSQL real continua nos três
+   testes de `test_limpeza_banco_teste.py`, reexecutados nesta rodada.
+3. Um dos skips não era opt-in operacional: o teste de criação em aplicação
+   bloqueada não tinha Role de fixture e, mesmo se executado, omitia campos
+   obrigatórios do payload. Passou a usar `make_role`, entrada completa e
+   assert específico de `400` em `aplicacao_id`, sem usuário, perfil ou vínculo
+   parcial. Nenhuma guarda ou materialização IAM foi substituída.
+
+Após os ajustes: **146 testes aprovados, dois skips deliberados**, em
+**42,32 s**, nos sete módulos corrigidos, regressão nova do Gitleaks, teste
+unitário/integração do flush, ensaio real Beat/worker de recuperação e suíte
+de exclusão lógica. Depois, **33 testes de usuários aprovados sem skips**,
+em **5,33 s**. Os dois skips remanescentes são o proxy de portas fixas e
+backup/restauração descartável, ambos opt-in: não ativados por essa rodada.
+
+Reprodução da revalidação dirigida:
+
+```bash
+.venv/bin/pytest -q -o addopts='' --reuse-db --tb=line --show-capture=no \
+  apps/accounts/test_decisao_interna.py \
+  apps/accounts/tests/test_decisao_publicacoes_interna.py \
+  apps/accounts/tests/test_isolamento_publicacoes_asgi_proxy.py \
+  apps/accounts/tests/test_proxy_publicacoes_58445.py \
+  apps/carga_org_lot/test_cliente_iam.py \
+  apps/core/test_isolamento_publicacoes_piloto.py \
+  apps/core/test_websocket_session_boundary.py \
+  apps/core/tests/test_configuracao_gitleaks.py \
+  common/tests/test_postgresql_test_backend.py \
+  apps/core/tests/test_limpeza_banco_teste.py \
+  apps/accounts/tests/test_celery_publicacoes_piloto.py::test_beat_recupera_envio_carga_sem_duplicar_post_apos_queda_prefork \
+  apps/carga_org_lot/tests/test_exclusao_logica_patriarcas.py
+
+.venv/bin/pytest -q -o addopts='' --reuse-db --tb=line --show-capture=no -rs \
+  apps/accounts/tests/test_users.py
+```
+
+Flake8 global de `apps` e do teste Common alterado sem apontamentos; Pylint
+**10/10** nos quatro módulos adicionais corrigidos/criados. Não houve nova
+execução integral depois dessas correções; os 179 casos dirigidos não se
+somam às aprovações globais nem substituem a revalidação integral final.
+A verificação dos consumidores existentes e da exclusão lógica foi mantida,
+sem novas chamadas a PRODEST/E-Docs ou ativação de perfis.
+
+### Segurança — resultado e bloqueio explícito
+
+Gitleaks **8.30.1**, binário oficial com SHA-256 conferido, executado com
+redação integral. **A primeira varredura sem achados foi invalidada:** a
+configuração local só declarava exclusões e não herdava as regras padrão.
+Um token sintético de calibração não era detectado com essa configuração,
+mas era detectado com as regras padrão. Acrescentado `[extend] useDefault =
+true`, sem ampliar exclusões; nova calibração detectou exatamente o marcador.
+A regressão `test_configuracao_gitleaks.py` verifica a herança das regras.
+
+Repetição no histórico de **412 commits** encontrou **1.663 ocorrências**:
+1.594 em `logs/security.log.1`, 62 em `pytest_output.txt`, seis em dois módulos
+legados de testes e uma em `keys/private.pem`. Isso é contagem de ocorrências
+em diffs históricos, não de credenciais distintas/ativas. Não imprimir seus
+valores, apagá-las da história, rotacionar credenciais ou ampliar allowlists
+por consequência desta descoberta. Os seis marcadores de testes têm origem
+sintética nos módulos IAM; logs/chave históricos exigem triagem/remediação
+própria antes do aceite de segurança. O diff atual passou sem achados.
+
+A varredura adicional da árvore rastreada atual encontrou **1.597
+ocorrências**: 1.594 ainda em `logs/security.log.1` e três marcadores
+sintéticos nos dois módulos de teste. Em 1.593 ocorrências do log o trecho
+detectado contém `session_key`; não expor seus valores nem inferir que ainda
+são válidos. O log rotacionado permanece rastreado apesar de `logs/` já estar
+no `.gitignore`: ignorar não remove um arquivo anteriormente adicionado ao
+Git. Não houve exclusão do arquivo nem alteração do índice. A chave privada
+aparece no histórico, não na lista atual de chaves rastreadas. O tratamento
+precisa separar remoção futura do rastreamento, preservação da evidência,
+avaliação das identidades afetadas e eventual remediação histórica autorizada;
+nenhuma dessas ações é substituída por permitir o alerta no scanner.
+
+A configuração mantém exclusões amplas preexistentes para docs/testes; a
+varredura não certifica ausência irrestrita de segredos. Fontes novas foram
+copiadas para pasta descartável e verificadas com regras padrão (cinco
+Python, incluindo a regressão nova, sem achados). Nenhum
+arquivo `.env`, chave privada ou configuração local apareceu na verificação
+de arquivos rastreados por nome. Relatórios redigidos permanecem em `/tmp`,
+sem versioná-los nem copiar seu conteúdo sensível para documentação. Não
+houve rotação, provisionamento ou reescrita de histórico.
+
+pip-audit **2.10.1** consultou a base pública PyPI para **101 distribuições
+instaladas**, sem enviar código, credencial ou conteúdo de `.env`. Resultado:
+**11 ocorrências em três pacotes**, equivalentes a dez pares pacote/ID
+distintos, pois o alerta de certifi foi retornado duas vezes:
+
+| Pacote instalado | Achado | Candidata estável conferida somente em `/tmp` |
+| --- | --- | --- |
+| certifi `2026.7.22` | `PYSEC-2026-4320` / `GHSA-6q48-6c7w-9gw2` (duplicado no relatório). | `2026.11.20` |
+| Twisted `26.4.0` | Oito IDs, incluindo `GHSA-vpp8-g58w-m8mp` para HTTP/2; não presumir que todos os protocolos Twisted são servidos pelo backend. | `26.10.0` |
+| virtualenv `21.14.10` | `PYSEC-2026-4402` / `CVE-2026-115586`. | `21.14.13` |
+
+Fontes de conferência: releases oficiais no PyPI de
+[certifi](https://pypi.org/project/certifi/2026.11.20/),
+[Twisted](https://pypi.org/project/Twisted/26.10.0/) e
+[virtualenv](https://pypi.org/project/virtualenv/21.14.13/), e
+[aviso HTTP/2 do mantenedor](https://github.com/twisted/twisted/security/advisories/GHSA-vpp8-g58w-m8mp).
+O alerta IMAP de Twisted informa ausência de versão corrigida no aviso;
+não inferir sua resolução apenas por ser uma versão mais recente.
+
+A segunda auditoria, restrita às **três candidatas**, não encontrou
+vulnerabilidades conhecidas. Isso **não atualiza o ambiente instalado**, não
+audita todas as transitivas de uma instalação nova e não prova compatibilidade
+funcional. **FEC-02 permanece bloqueado na segurança** até reproduzir a
+instalação candidata, validar seus consumidores e registrar o tratamento dos
+achados. Não usar `--ignore-vuln`, atualizar a venv operacional, escolher uma
+pré-release ou ampliar allowlists para obter aprovação artificial. Trivy,
+CodeQL e CI remoto não foram executados nesta rodada.
+
+### Fechamento deste incremento e próxima ação
+
+- Após as revalidações dirigidas, Django `check`, `makemigrations --check
+  --dry-run` e `migrate --check` passaram em `test_gpp_plataform`, com consulta
+  explícita a `current_database()` antes dos comandos. Nenhuma migração foi
+  aplicada por esses checks, nem houve acesso ao banco principal.
+- Três documentos de coordenação: **69 links locais válidos**;
+  `git diff --check` aprovado. Diff rastreado final sem achados no Gitleaks
+  corrigido; isso não cancela os achados da árvore/histórico já descritos.
+- Worktree mantém o incremento 14 e as correções desta rodada, sem descarte,
+  commit, push ou ativação. Os artefatos de cobertura paralela foram combinados
+  pelo próprio pytest; não ficaram novas fontes/relatórios de ensaio para
+  versionar além da regressão explicitamente criada.
+
+A próxima ação de FEC-02 é preparar e validar **uma instalação candidata
+isolada** das dependências corretivas, sem atualizar a venv em uso. Em
+paralelo documental, delimitar a remediação do log rastreado e dos achados
+históricos, preservando evidência e a decisão de não rotacionar agora. Não
+reescrever histórico, remover o arquivo/index ou alterar identidades sem
+autorização específica. Depois da consolidação, repetir a suíte integral
+com cobertura; os testes dirigidos desta rodada não substituem esse aceite.
+FEC-01 e FEC-03–FEC-06 continuam com o estado da lista, sem expansão de escopo.
+
+## FEC-02 — instalação candidata das dependências (03/12/2026)
+
+**Estado desta subseção: validação local consolidada concluída; gate de
+segurança/ativação ainda parcial.** Continuação autorizada
+após o fechamento acima, sem ativação de perfil nem atualização da venv em
+uso. IDs de coordenação: `PUB-020` e `PUB-022`.
+
+Criada venv Python **3.12.3** nova em diretório privado de `/tmp`, sem
+`--system-site-packages` nem cópia de bibliotecas instaladas. A instalação
+parte de `requirements.txt` e `requirements-dev.txt`, com uma cópia candidata
+que altera somente estes três requisitos:
+
+- acrescenta `certifi==2026.11.20`;
+- acrescenta `Twisted==26.10.0`;
+- substitui `virtualenv==21.14.10` por `virtualenv==21.14.13`.
+
+O pip registra o relatório completo de resolução/downloads no diretório
+descartável. Isso exercita instalação nova com transitivas, não apenas o
+overlay das três bibliotecas usado na rodada anterior. As revisões estáveis
+foram reconferidas nas páginas oficiais PyPI já referenciadas acima; não
+foram escolhidas pré-releases ou ignorados alertas.
+
+A nova regressão `apps/core/tests/test_dependencias_seguranca.py` reproduziu
+**três falhas** nos requirements anteriores: ausência de pin global para
+certifi/Twisted e virtualenv abaixo do limite corretivo. O teste não declara
+qualquer versão futura livre de vulnerabilidades; mantém os limites
+conhecidos, pin estável explícito e necessidade de auditoria atualizada.
+
+Antes da instalação, a venv original tinha **101 distribuições**. Resumo
+SHA-256 da lista ordenada de nomes/versões:
+`94498f17f567d89a7644884913c2c3dab30ad83f578141e29c94e3cbc2a5735a`.
+A conferência ao final comprovou que esse ambiente não foi atualizado.
+Não transportar `.env`, credenciais, banco ou histórico Git para a candidata.
+Testes podem consultar exclusivamente `test_gpp_plataform`, serializados pela
+trava existente. Auditoria externa recebe somente nomes/versões dos pacotes.
+
+### Instalação, auditoria e primeiras provas
+
+- Instalação nova concluída: **101 distribuições**. O `pip` que o venv padrão
+  criou era `24.0`; atualizado **somente na candidata** para `26.2.1`, versão
+  já usada na venv original. Não acrescentado como dependência da aplicação.
+- `pip check`: nenhuma dependência incompatível. Auditoria de toda a
+  instalação: **101 pacotes auditados, zero alertas conhecidos, zero pacotes
+  não auditados**. Não foi usado `--ignore-vuln` ou atualização automática.
+- Confirmada a origem dos imports de certifi, Twisted, virtualenv, Celery e
+  Kombu sob a venv temporária, não na venv original. Um probe local de
+  `wildcardToRegexp` confirma escape dos metacaracteres e preservação de `*`;
+  não abre servidor IMAP, não usa payload de custo crescente nem prova todos
+  os avisos upstream. Complementa a auditoria, não a substitui.
+- Embora só três **pins** mudem, uma instalação nova resolve também as
+  transitivas não fixadas. **18 distribuições** diferem da venv original;
+  incluem Kombu `5.7.0`, Autobahn `26.11.2`, cryptography `51.0.0` e pyOpenSSL
+  `26.5.1`. Não é um ensaio no qual somente três bibliotecas foram trocadas;
+  a suíte completa deve validar esse conjunto efetivamente instalado.
+- Três falhas esperadas da regressão de requirements foram corrigidas pelos
+  pins, após confirmar resolução e auditoria da instalação. A cópia candidata
+  e `requirements.txt` do projeto são idênticos; `requirements-dev.txt` não
+  mudou. Isso prepara instalações futuras, não atualiza os serviços em uso.
+- **Nove testes dirigidos aprovados em 15,31 s**, incluindo os três limites
+  de dependências, três guardas de broker, Beat/worker reais de recuperação
+  com PRODEST sintética, proxy TLS com IAM parado/API pública independente
+  e política de flush. PostgreSQL exclusivamente `test_gpp_plataform`.
+
+Antes de executar todos os ensaios, o runner Celery comum de testes recebeu
+as mesmas garantias de destino já usadas no dispatcher: recusa URI com
+userinfo/query/fragment e canais de leitura/escrita divergentes; reaplica os
+três canais validados depois do `read_env`, somente no processo filho; confere
+os objetos de conexão de leitura/escrita sem abrir rede nessa conferência.
+Porta 6379 e banco não-teste continuam proibidos. O teste negativo existente
+foi parametrizado pelos três canais (duas combinações por canal), com destino
+divergente em porta **0**, nunca no broker compartilhado. **Três casos
+aprovados em 0,90 s** na venv original antes dos ensaios candidatos. Não
+altera cliente, tarefa, retry ou configuração do produto.
+
+Os requisitos da candidata têm SHA-256
+`610e9b3aeebe43e295f3a0052ca40b613033a43fa328d1901e5836a9fcf5e524`;
+a lista ordenada de nomes/versões tem SHA-256
+`176bb37e806fffda3f42f75936b13e37a290d6095e7ec6ca412c355329b78133`.
+Relatórios completos de instalação/auditoria/cobertura permanecem no diretório
+privado em `/tmp`, sem serem versionados. Não é um lockfile global aprovado.
+
+Conferências independentes da suíte em andamento:
+
+- Flake8 global sem apontamentos; Pylint global **9,98/10**, acima do limiar
+  configurado; ShellCheck dos **14 scripts** aprovado. Radon executado como
+  diagnóstico, sem estabelecer um limiar novo ou refatorar o domínio.
+- Gitleaks padrão, com redação integral e sem usar a allowlist do projeto,
+  examinou o patch completo e os **seis arquivos novos**: **zero achados**.
+  Isso cobre as mudanças desta entrega; não limpa os achados do histórico
+  e do log ainda rastreado, registrados na rodada anterior.
+- A venv original continua com **101 distribuições** e o mesmo SHA-256 de
+  nomes/versões registrado antes da instalação candidata. Não foi atualizada.
+
+Ao abrir esta rodada ainda faltavam suíte completa e checks na candidata;
+os resultados consolidados estão abaixo. Achados de log/chave históricos e
+demais gates continuam separados; auditoria candidata sem alertas não libera
+sozinha FEC-02 nem autoriza ativação operacional.
+
+### Primeira suíte candidata e correção do ensaio Celery
+
+A primeira suíte completa na instalação nova terminou com **2.565 aprovações,
+uma falha, dois skips opt-in e 20 avisos**, em **1.039,49 s**; cobertura
+**89,78%**. Não foi declarada aprovada. A única falha era a comparação literal
+do banner no teste `test_beat_e_worker_publicacoes_usam_fila_exclusiva`.
+A tarefa já havia sido consumida, mas Kombu **5.7.0** passou a mostrar a
+máscara `:**@` na URI do banner mesmo sem credenciais. Conferidos o log do
+processo descartável e `Connection.as_uri` da biblioteca efetivamente usada.
+
+O teste agora decompõe a URI e exige esquema, host, porta e banco exatos,
+sem query/fragment; aceita somente ausência de userinfo ou a máscara vazia
+de usuário/senha do banner. A guarda do runner continua conferindo os
+**objetos reais** de leitura/escrita sem usuário/senha: não foi relaxada para
+aceitar credenciais na conexão. As asserções de fila exclusiva, tarefa
+consumida, fila de Carga intacta e recuperação continuam presentes.
+
+Reexecução da regressão: **uma aprovação em 9,00 s** na candidata. O mesmo
+ensaio e três guardas de canais passaram também na venv original: **quatro
+aprovações em 9,58 s**, sem trocar suas dependências. Lint dirigido após
+ajuste: Flake8 sem apontamentos; Pylint **10/10**.
+
+Checks subsequentes na candidata, com trava e confirmação SQL explícita de
+`test_gpp_plataform`: Django `check` sem problemas, `makemigrations --check
+--dry-run` sem alterações, `migrate --check` aprovado e OpenAPI validado com
+**zero erros e nove avisos de enums**. Nenhuma migração aplicada pelos checks.
+
+### Remover a fonte atual de vazamento de sessão
+
+A triagem do log rastreado também encontrou duas saídas inseguras **no código
+atual**, não apenas achados históricos: `LogoutView` registrava `session_key`
+integral e `AccountsSession.__str__` a incluía no texto (e, por consequência,
+em `repr`/mensagens que usam essa representação). Não considerar a simples
+correção das dependências como remediação desse problema.
+
+- O logout genérico preserva exatamente sua revogação e resposta, mas registra
+  `LOGOUT user_id=<id> sessoes_revogadas=<n>`, sem ler a chave para logging.
+- A representação da sessão passa a usar PK interno, ID do usuário e contexto,
+  nunca a chave. Nenhum campo, cookie, endpoint ou migração mudou.
+- Oito regressões novas reproduziram as falhas antes da mudança, cobrindo
+  `str`/`repr` e login/logout reais de **Portal, Carga, Publicações e Ações**.
+  Após correção, **126 testes aprovados em 13,87 s** nos cinco módulos de
+  sessão, constraints, views, segurança de autenticação e redação de sessão.
+  Testes legados que exigiam a chave em `str` foram corrigidos para exigir
+  o ID interno e proibir a exposição; autorização não foi simulada.
+
+Uma segunda execução integral foi interrompida voluntariamente com SIGINT
+para incluir esta correção antes do aceite: **377 aprovações em 59,89 s**,
+sem conclusão de suíte; a cobertura parcial **39,95%** ficou abaixo de 80%
+como esperado numa interrupção, não como evidência de regressão de cobertura.
+Runners fizeram seu teardown; não foi desligado serviço operacional.
+A terceira execução integral validou o conjunto consolidado, conforme abaixo.
+
+Essa correção não apaga evidência anterior, não prova validade/expiração das
+chaves históricas, não altera o admin de sessões nem constitui revisão formal
+de todas as saídas possíveis. Remoção do log do índice, tratamento do histórico,
+eventual rotação e atualização da venv em uso continuam exigindo ação própria
+autorizada. Não houve exclusão, rotação, reescrita Git ou mudança operacional.
+
+### Resultado consolidado desta instalação candidata
+
+```bash
+COVERAGE_FILE=/tmp/gpp-isolamento-venv-20261203-998KJt/cobertura-consolidada \
+  /tmp/gpp-isolamento-venv-20261203-998KJt/bin/python -m pytest \
+  -q -o addopts='' --reuse-db --tb=line --show-capture=no --maxfail=10 \
+  --cov=apps --cov=common --cov-fail-under=80 \
+  --cov-report=json:/tmp/gpp-isolamento-venv-20261203-998KJt/cobertura-consolidada.json \
+  --junitxml=/tmp/gpp-isolamento-venv-20261203-998KJt/resultado-suite-consolidada.xml \
+  --durations=10
+```
+
+**2.574 testes aprovados, zero falhas/erros, dois skips e 20 avisos em
+1.043,39 s**. Cobertura **89,77%**, acima dos 80% configurados. O XML
+confirma 2.576 casos coletados; os skips são somente o ensaio Docker/proxy de
+porta fixa e backup/restauração em banco descartável, ambos opt-in não
+ativados nesta rodada. Os 20 avisos são de `fork` em processo multithread
+nos ensaios Python 3.12; permanecem ressalva do executor, não foram suprimidos.
+
+Depois da suíte, oito regressões de redação também passaram na **venv
+original**, em **2,33 s**, sem atualizar bibliotecas. Django `check`,
+`makemigrations --check --dry-run`, `migrate --check` e OpenAPI foram repetidos
+na candidata após as mudanças IAM, com trava e destino SQL confirmado em
+`test_gpp_plataform`: sem problemas de sistema ou migração pendente nesse
+banco, schema com zero erros e os nove avisos de enums já conhecidos.
+Não foi aplicada migração no banco principal.
+
+Qualidade consolidada: Flake8 de todo `apps` e do teste alterado em `common`
+sem apontamentos; Pylint global **9,98/10**, sem `E`/`F`; ShellCheck dos
+**14 scripts** aprovado; Radon global executado como diagnóstico. Varredura
+Gitleaks padrão do patch e dos **sete arquivos novos**, com redação integral
+e sem a allowlist do projeto: **zero achados novos**. Não substitui a triagem
+dos achados já conhecidos na árvore/histórico.
+Conferência documental final: **110 links locais válidos em sete documentos**;
+`git diff --check` aprovado e SHA-256 dos 101 pacotes da venv original
+idêntico ao registrado antes da instalação candidata.
+
+Esse resultado substitui as tentativas anteriores **para a validação local
+do conjunto consolidado**, sem apagar suas falhas e correções registradas.
+Não é coexistência A/B de instalações, aceite PRODEST/E-Docs real, CI remoto,
+atualização da venv original, aprovação de histórico Git ou cutover. O
+worktree anterior foi preservado, sem commit/push, frontend ou credenciais
+alterados; FEC-01 e FEC-03–FEC-06 mantêm seus estados próprios.
+
+### Encaminhamento dos achados que dependem de autorização
+
+Plano, **não executado** nesta rodada:
+
+1. Preservar o log rastreado em evidência privada, com integridade conferida;
+   depois, mediante autorização, retirar apenas esse arquivo do índice Git,
+   mantendo o arquivo local e a política de ignore já existente. Não basta
+   acrescentar outro ignore e isso não remove cópias dos commits anteriores.
+2. Classificar separadamente chaves de sessão históricas, chave privada apenas
+   no histórico e marcadores sintéticos dos testes. Ausência de referência
+   atual e data antiga não comprovam expiração/inatividade; registrar a decisão
+   do responsável sem testar credenciais contra serviços reais nesta rodada.
+3. Repetir a varredura de árvore, histórico e novos diffs com escopos separados.
+   Não ampliar allowlists/baselines para esconder um achado real. Nenhuma
+   reescrita/force push está incluída neste plano; eventual tratamento de
+   histórico exige discussão própria, preservação e coordenação.
+4. Tratar a atualização da venv dos serviços em uma ação operacional explícita,
+   após as provas consolidadas. Os pins no projeto não substituem os pacotes
+   ainda instalados na venv original nem encerram esse risco operacional.
+
+## Retomada — FEC-01, fronteira de importações (04/12/2026)
+
+O [incremento 15 e suas evidências](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#décimo-quinto-incremento--fronteira-das-importações-de-carga-04122026)
+fecha a prova local da importação adicional por conjunto: autoria/escopo,
+negativas IAM, auditoria, rollback e fechamento concorrente. Falhas reproduzidas
+exigiram também tornar atômica a composição da resposta nas outras entradas
+de importação e preservar o estado de arquivo ilegível como rejeitado.
+
+Regressão proporcional final: **730 aprovados em 266,95 s**, incluindo os
+32 casos novos, sem falhas/skips. Django check, coerência de migrações,
+OpenAPI (zero erros/nove avisos), Flake8 e Pylint dos arquivos afetados,
+links e diff aprovados. Banco exclusivo `test_gpp_plataform`, sem migração
+operacional ou chamadas PRODEST/E-Docs. O perfil de Ações PNGI foi revalidado
+sem F405 e com Pylint 10/10. Não equivale a aceite funcional de lotação.
+
+Usada a `.venv` original; a candidata temporária de 03/12 já não estava
+disponível. Não houve nova suíte global/cobertura, auditoria de dependências
+ou varredura de segredos: a evidência anterior permanece datada de 03/12.
+Segurança continua pendente de autorização/triagem conforme seção anterior;
+nenhum log foi retirado do Git, nenhum segredo foi rotacionado e a venv dos
+serviços não foi atualizada. Worktree anterior preservado, sem commit/push.
+
+FEC-01 segue parcial pelos catálogos/legados, classificação dos efeitos
+restantes e retenção independente. FEC-03–FEC-05 ainda precisam de seus
+ensaios/consolidação; FEC-06 continua por último, sem ativação implícita.
+
+## Continuação FEC-01 — catálogos e legados (04/12/2026)
+
+O [incremento 16](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#décimo-sexto-incremento--cruds-auxiliares-e-legados-de-carga-04122026)
+cobre as 32 operações dos oito CRUDs auxiliares/legados com 192 provas
+dirigidas. Acrescentado mecanismo transacional genérico opt-in em `common`,
+adotado somente nesses CRUDs, sem alterar IAM ou outros consumidores.
+Corrigidos efeitos persistidos após falha, tamanho não validado de campo
+write-only e reendereçamento de chave primária dos três catálogos.
+
+Regressão final desta entrega: **971 aprovados em 315,07 s**, sem falhas/skips,
+incluindo Carga, testes de `common`, negativas IAM Carga/Publicações e controles
+de fronteira. Flake8/Pylint 10/10 nos sete Python, Django check, coerência de
+migrações e OpenAPI (zero erros/nove avisos) aprovados. Banco confirmado e
+serializado: `test_gpp_plataform`, sem aplicar migração nesses checks.
+
+O inventário de 02/12 foi conciliado com as provas posteriores: catálogos,
+cargos/mapeamentos e cargas/histórico agora têm efeitos/rollback verificados.
+Isso **não** fornece histórico append-only: três catálogos nem possuem campos
+de autoria; os demais guardam criador/última edição, e exclusões legadas ainda
+podem remover registros e detalhes. FEC-01 continua parcial pela trilha de
+manutenção, retenção independente e efeitos/combinações restantes.
+
+Sem nova validação global/cobertura, auditoria de dependências/segredos,
+provisionamento, retirada de log do Git ou atualização da venv original.
+Frontend, banco principal, flags e serviços em uso preservados, sem commit/push.
+FEC-02–FEC-06 continuam com seus critérios próprios; dados/ativação por último.
+
+## Continuação FEC-01 — trilha das manutenções (04/12/2026)
+
+O incremento 17 implementa o
+[contrato local de auditoria de manutenção](BACKEND_CARGA_AUDITORIA_MANUTENCAO.md)
+de Carga: eventos sem FK para objetos/usuários, ator lógico, antes/depois por
+allowlist, correlação, cascata auditada, logs pós-commit e proteção nas operações
+ORM suportadas. Não copia token nem mensagem livre. A validação concorrente
+observa lock real antes de liberar o primeiro escritor e conserva a cadeia
+antes/depois dos dois gestores.
+
+Regressão proporcional final: **1.203 aprovados em 376,84 s**, sem falhas/skips,
+incluindo **232 casos novos**. Flake8/Pylint 10/10 nos nove Python do incremento,
+Flake8 da migração, Django check e coerência de migrações aprovados. OpenAPI
+validado com zero erros/nove avisos. Banco confirmado e serializado:
+`test_gpp_plataform`; tabela nova sem FKs no catálogo de testes, não no principal.
+
+A migração aditiva **0023** foi preparada/aplicada pela suíte somente no banco
+de testes. **Não executar este código contra o banco operacional antes de
+aplicá-la pelo processo autorizado.** Retorno de binário conserva a tabela;
+o guard impede removê-la com eventos. Gerar/conferir SQL e testar o guard não
+comprova backup/restauração/rollback DDL ou grants operacionais: FEC-06 permanece
+por último, sem migração principal/ativação nesta rodada.
+
+O recorte das 32 manutenções HTTP tem trilha independente nova, sem backfill
+fictício. FEC-01 continua parcial para visões de Publicações, tentativas negadas,
+outros escritores e históricos anteriores; não há endpoint/menu novo ou
+garantia contra SQL privilegiado. FEC-02–FEC-05 mantêm seus critérios; sem nova
+suíte global, auditoria de dependências/segredos, retirada de log do Git,
+atualização operacional da venv ou provisionamento. Worktree anterior,
+frontend, flags, credenciais e serviços preservados, sem commit/push.
+
+## Aplicação pontual autorizada — Carga 0022/0023 (04/12/2026)
+
+Após a rodada acima, o responsável autorizou aplicar a migração de auditoria.
+O preflight identificou a predecessora `0022` ainda pendente e interrompeu a
+operação antes de gravar. Com autorização adicional explícita para as duas,
+o processo de plataforma (`config.settings.development`) confirmou o banco
+`gpp_plataform` e aplicou exclusivamente `carga_org_lot.0022` e `0023`.
+
+Histórico consistente e plano vazio até `0023`; coluna/indexação de
+`tblpatriarca.excluido_em` conferidas. A tabela de auditoria contém 14 colunas,
+quatro índices, zero FKs e zero eventos. Consultas ORM e Django `check`
+aprovados. A primeira conferência posterior usou nome de tabela incorreto;
+foi corrigida e repetida somente por leitura, sem reaplicar a migração.
+Detalhes no [registro de implantação](BACKEND_CARGA_AUDITORIA_MANUTENCAO.md#aplicação-autorizada-em-04122026).
+
+Continuam pendentes `pub_institucional.0016` e `0017`; não houve migração
+irrestrita, ativação, restart, acesso a APIs/broker externos ou publicação Git.
+Nenhum teste funcional foi executado contra o banco principal. A aplicação
+aditiva não comprova backup/restauração/rollback nem fecha FEC-06; os demais
+gates e o trabalho aberto foram preservados.
+
+## Aplicação autorizada — Publicações 0016/0017 (04/12/2026)
+
+Com autorização para conferir e aplicar as migrações pendentes compatíveis,
+o processo de plataforma confirmou `gpp_plataform`, histórico consistente e
+plano contendo exclusivamente `pub_institucional.0016` e `0017`. Cada uma
+altera somente as choices de `EventoAuditoriaColetaMensalEdocs.tipo_evento`,
+mantendo o campo com 20 caracteres. SQL gerado antes da execução confirmou
+ausência de DDL de tabelas e de alteração de dados de negócio.
+
+Executado `call_command("migrate", "pub_institucional", ...)`, equivalente a:
+
+```bash
+.venv/bin/python manage.py migrate pub_institucional 0017_evento_despacho_coleta_edocs --noinput
+```
+
+`check` e `makemigrations --check --dry-run` aprovados antes da aplicação.
+Após a execução, conferidos os dois registros novos no histórico, ausência de
+reversão/remoção de registros anteriores e **plano global vazio**. Django
+`check` e `migrate --check` aprovados no banco principal. Mantidos os limites
+de lock de 5 s e comando de 120 s; sem desabilitar as guardas dos perfis
+isolados, usar `--fake`, iniciar worker/Beat ou acessar E-Docs/PRODEST.
+
+Essa aplicação sucede a evidência anterior em que Publicações ainda estava
+pendente. Não constitui ensaio funcional no banco principal, restauração,
+rollback, separação física de dados ou ativação dos processos isolados.
 
 ## Gates transversais e parada segura
 

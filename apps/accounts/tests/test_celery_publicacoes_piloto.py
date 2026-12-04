@@ -7,6 +7,7 @@ import sys
 import time
 from contextlib import contextmanager
 from datetime import timedelta
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
@@ -31,6 +32,7 @@ from apps.pub_institucional.services.edocs_mensal import solicitar_coleta_mensal
 @pytest.fixture
 def envio_carga_pendente_ensaio(gestor_carga):
     """Envio mínimo isolado no banco de testes; não contata a PRODEST."""
+    assert connection.settings_dict["NAME"] == "test_gpp_plataform"
     status, criado_status = StatusProgresso.objects.get_or_create(
         pk=32000, defaults={"strdescricao": "Ensaio de recuperação"},
     )
@@ -62,7 +64,10 @@ def envio_carga_pendente_ensaio(gestor_carga):
         envio.delete()
         importacao.delete()
         processo.delete()
-        patriarca.delete()
+        # O delete de domínio é lógico. A fixture remove somente sua linha,
+        # após os dependentes, no banco exclusivo; não muda a regra do produto.
+        assert connection.settings_dict["NAME"] == "test_gpp_plataform"
+        Patriarca.objects.filter(pk=patriarca.pk)._raw_delete(using=connection.alias)
         if criado_tipo:
             tipo.delete()
         if criado_status:
@@ -616,7 +621,8 @@ def _executar_processo(comando, ambiente, caminho_log):
                 processo.wait(timeout=5)
 
 
-def test_executor_recusa_broker_operacional_e_destino_divergente():
+@pytest.mark.parametrize("canal", ["CELERY_BROKER_URL", "CELERY_BROKER_READ_URL", "CELERY_BROKER_WRITE_URL"])
+def test_executor_recusa_broker_operacional_e_destino_divergente(canal):
     """A guarda deve falhar antes de carregar Django/Celery ou abrir conexão."""
     comando = [
         sys.executable, "-m", "apps.accounts.tests.celery_ensaio_runner",
@@ -626,10 +632,12 @@ def test_executor_recusa_broker_operacional_e_destino_divergente():
     ambiente["GPP_ENSAIO_TEST_DB_NAME"] = "test_gpp_plataform"
     for ensaio, celery in [
         ("redis://127.0.0.1:6379/0", "redis://127.0.0.1:6379/0"),
-        ("redis://127.0.0.1:16379/0", "redis://127.0.0.1:6379/0"),
+        ("redis://127.0.0.1:16379/0", "redis://127.0.0.1:0/0"),
     ]:
         ambiente["GPP_ENSAIO_BROKER_URL"] = ensaio
-        ambiente["CELERY_BROKER_URL"] = celery
+        for chave in ("CELERY_BROKER_URL", "CELERY_BROKER_READ_URL", "CELERY_BROKER_WRITE_URL"):
+            ambiente[chave] = ensaio
+        ambiente[canal] = celery
         resultado = subprocess.run(
             comando, env=ambiente, capture_output=True, text=True,
             timeout=5, check=False,
@@ -692,7 +700,18 @@ def test_beat_e_worker_publicacoes_usam_fila_exclusiva(tmp_path):
             )
             log = log_worker.read_text(encoding="utf-8")
             assert "ENSAIO_REGISTRO_PUBLICACOES_EXCLUSIVO" in log
-            assert f"transport:   redis://127.0.0.1:{porta}/0" in log
+            # Kombu pode exibir :**@ mesmo sem credenciais. Validar o destino,
+            # não o espaçamento/banner; o runner confere separadamente os
+            # objetos reais de leitura/escrita, sem usuário nem senha.
+            destino = urlsplit(next(
+                linha.split("transport:", 1)[1].strip()
+                for linha in log.splitlines() if "transport:" in linha
+            ))
+            assert (destino.scheme, destino.hostname, destino.port, destino.path) == (
+                "redis", "127.0.0.1", porta, "/0",
+            )
+            assert not destino.query and not destino.fragment
+            assert destino.username in {None, ""} and destino.password in {None, "**"}
             assert ".> pub_institucional exchange=pub_institucional" in log
             assert cliente_redis.llen("pub_institucional") == 0
             assert cliente_redis.llen("carga_org_lot") == 1

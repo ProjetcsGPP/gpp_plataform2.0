@@ -8,7 +8,7 @@ from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound
 
-from common.mixins import AuditableMixin
+from common.mixins import AuditableMixin, MutacaoAtomicaMixin
 from common.schema import tag_all_actions
 
 from ..models import (
@@ -27,6 +27,7 @@ from ..serializers import (
     TipoCargaSerializer,
 )
 from ..services.organograma import ORGANOGRAMA_TYPE_ID
+from .auditoria import AuditoriaManutencaoMixin
 from .base import (
     DeterministicOrderingFilter,
     PermissionedViewSetMixin,
@@ -104,6 +105,8 @@ class PatriarcaViewSet(
 
 
 class BaseCatalogViewSet(
+    MutacaoAtomicaMixin,
+    AuditoriaManutencaoMixin,
     PermissionedViewSetMixin,
     ProtectedDestroyMixin,
     viewsets.ModelViewSet,

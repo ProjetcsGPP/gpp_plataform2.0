@@ -3,10 +3,11 @@
 Testes de autenticação baseada em sessão (multi-cookie).
 Cobre: AccountsSession.__str__ (models.py 383–386) via login real.
 """
+from datetime import timedelta
+
 import pytest
 from rest_framework.test import APIClient
 from django.utils import timezone
-from datetime import timedelta
 
 from apps.accounts.models import AccountsSession
 
@@ -110,7 +111,7 @@ class TestAccountsSessionModel:
         """
         models.py 383–386: Após login bem-sucedido, recuperar a
         AccountsSession do banco e chamar str() → deve retornar string
-        sem exceção, contendo user_id + session_key + app_context.
+        sem exceção, contendo ID interno, user_id e contexto, nunca a chave.
         """
         _, session_key = authenticated_session
         session = AccountsSession.objects.get(
@@ -121,7 +122,8 @@ class TestAccountsSessionModel:
         assert isinstance(resultado, str)
         assert len(resultado) > 0
         assert str(gestor_pngi.pk) in resultado
-        assert session_key in resultado
+        assert session_key not in resultado
+        assert f"Sessão {session.pk}" in resultado
         assert "ACOES_PNGI" in resultado
 
     def test_str_contém_app_context(
@@ -140,7 +142,8 @@ class TestAccountsSessionModel:
         )
         resultado = str(session)
         assert "ACOES_PNGI" in resultado
-        assert "direct_test_key_456" in resultado
+        assert "direct_test_key_456" not in resultado
+        assert f"Sessão {session.pk}" in resultado
 
     def test_str_portal_admin_session(
         self, portal_admin
@@ -159,3 +162,4 @@ class TestAccountsSessionModel:
         resultado = str(session)
         assert "PORTAL" in resultado
         assert str(portal_admin.pk) in resultado
+        assert "portal_test_key_789" not in resultado

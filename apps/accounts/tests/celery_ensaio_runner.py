@@ -27,12 +27,17 @@ def main():  # pylint: disable=too-many-statements,too-many-branches,too-many-lo
         raise SystemExit("Ensaio Celery exige test_gpp_plataform")
     broker = os.environ.get("GPP_ENSAIO_BROKER_URL", "")
     destino = urlparse(broker)
+    destino_local = (
+        destino.scheme == "redis" and destino.hostname == "127.0.0.1"
+        and destino.port not in {None, 6379} and destino.path == "/0"
+    )
     if (
-        destino.scheme != "redis"
-        or destino.hostname != "127.0.0.1"
-        or destino.port in {None, 6379}
-        or destino.path != "/0"
+        not destino_local
+        or any((destino.username is not None, destino.password is not None, destino.query, destino.fragment))
         or broker != os.environ.get("CELERY_BROKER_URL")
+        or any(os.environ.get(chave, broker) != broker for chave in (
+            "CELERY_BROKER_READ_URL", "CELERY_BROKER_WRITE_URL",
+        ))
     ):
         raise SystemExit("Ensaio Celery exige Redis temporário em loopback")
 
@@ -59,6 +64,12 @@ def main():  # pylint: disable=too-many-statements,too-many-branches,too-many-lo
         raise SystemExit("Banco de testes não pode coincidir com o banco normal")
     settings.DATABASES["default"]["NAME"] = "test_gpp_plataform"
     settings.CELERY_BROKER_URL = broker
+    settings.CELERY_BROKER_READ_URL = broker
+    settings.CELERY_BROKER_WRITE_URL = broker
+    # read_env pode sobrescrever o ambiente inicial do filho. O destino já
+    # validado do ensaio prevalece aqui nos três canais, sem editar o .env.
+    for chave in ("CELERY_BROKER_URL", "CELERY_BROKER_READ_URL", "CELERY_BROKER_WRITE_URL"):
+        os.environ[chave] = broker
     settings.CELERY_TASK_ALWAYS_EAGER = False
     settings.CELERY_TASK_IGNORE_RESULT = True
     if os.environ.get("GPP_ENSAIO_VISIBILITY_TIMEOUT"):
@@ -92,6 +103,13 @@ def main():  # pylint: disable=too-many-statements,too-many-branches,too-many-lo
 
     if app.conf.broker_url != broker:
         raise SystemExit("Celery não está conectado ao Redis temporário do ensaio")
+    for conexao in (app.connection_for_read(), app.connection_for_write()):
+        if not (
+            conexao.transport.driver_type == "redis"
+            and conexao.hostname == "127.0.0.1" and conexao.port == destino.port
+            and conexao.virtual_host == "0" and not conexao.userid and not conexao.password
+        ):
+            raise SystemExit("Conexão Celery efetiva fora do Redis temporário do ensaio")
     if os.environ.get("GPP_ENSAIO_VISIBILITY_TIMEOUT"):
         esperado = int(os.environ["GPP_ENSAIO_VISIBILITY_TIMEOUT"])
         if app.conf.broker_transport_options.get("visibility_timeout") != esperado:

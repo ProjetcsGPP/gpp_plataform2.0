@@ -265,6 +265,16 @@ não fecha os gates de ativação. A próxima sequência do backend é:
 
 ### Matriz de testes para o próximo gate
 
+Complemento de 03/12: o incremento 14 da
+[matriz E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md) cobre despacho
+pós-commit das revisões mensais: `202`/UUID preservados, evento de aviso sem
+novo estado e rollback anterior ao commit. Dois ensaios com Redis/worker
+descartáveis executam o domínio real com IAM/E-Docs sintéticos, cobrindo
+recuperação, revogação antes da fonte e reentrega sem segunda execução. Não
+substituem as pendências operacionais/queda em voo abaixo; não se usou broker
+compartilhado ou API oficial nesta rodada. Choice de auditoria `0017` não
+constitui aprovação de migração/cutover operacional.
+
 Complemento de 02/12: a [matriz E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md)
 registra seis mutações de Municípios/Patriarcas, quatro disputas concorrentes,
 rollback de implantação observada e a correção da consulta IAM tardia também

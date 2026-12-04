@@ -216,13 +216,25 @@ class ImportacaoPlanilhaViewSet(
             queryset = queryset.filter(strstatusimportacao=status_importacao)
         return queryset
 
-    def perform_create(self, serializer):
-        super().perform_create(serializer)
-        instance = serializer.instance
-        if instance.strstatusimportacao == StatusImportacaoLocal.REJEITADA:
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return self._resposta_criacao_importacao(serializer)
+
+    def _resposta_criacao_importacao(self, serializer):
+        """Confirma importação e resposta juntas, preservando rejeições auditadas."""
+        with transaction.atomic():
+            self.perform_create(serializer)
+            instance = serializer.instance
+            if instance.strstatusimportacao != StatusImportacaoLocal.REJEITADA:
+                dados = serializer.data
+                headers = self.get_success_headers(dados)
+                return Response(dados, status=status.HTTP_201_CREATED, headers=headers)
             report = dict(instance.relatorio_validacao.jsonresumo)
             report["idimportacaoplanilha"] = instance.pk
-            raise SpreadsheetImportValidationError(report)
+        # Rejeição funcional mantém arquivo, diagnóstico e eventos para consulta.
+        # A exceção fora do atomic não apaga essa evidência intencionalmente gravada.
+        raise SpreadsheetImportValidationError(report)
 
     @transaction.atomic
     def perform_destroy(self, instance):
@@ -253,15 +265,7 @@ class ImportacaoPlanilhaViewSet(
     )
     @action(detail=False, methods=["post"], url_path="upload")
     def upload(self, request, *args, **kwargs):
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        self.perform_create(serializer)
-        headers = self.get_success_headers(serializer.data)
-        return Response(
-            serializer.data,
-            status=status.HTTP_201_CREATED,
-            headers=headers,
-        )
+        return self.create(request, *args, **kwargs)
 
     @extend_schema(
         request=CriarOrganogramaInicialSerializer,
@@ -303,13 +307,7 @@ class ImportacaoPlanilhaViewSet(
             }
         )
         serializer.is_valid(raise_exception=True)
-        self.perform_create(serializer)
-        headers = self.get_success_headers(serializer.data)
-        return Response(
-            serializer.data,
-            status=status.HTTP_201_CREATED,
-            headers=headers,
-        )
+        return self._resposta_criacao_importacao(serializer)
 
     @extend_schema(
         responses={

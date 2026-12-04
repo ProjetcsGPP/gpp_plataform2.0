@@ -42,6 +42,7 @@ class TokenEnvioCargaSerializer(AuditableModelSerializer):
         required=False,
         allow_blank=True,
         default="",
+        max_length=200,
     )
     idtipocarga_id = serializers.PrimaryKeyRelatedField(
         source="idtipocarga",

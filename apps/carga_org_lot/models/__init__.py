@@ -3,6 +3,7 @@
 Os reexports preservam os imports históricos da aplicação e das migrações.
 """
 
+from .auditoria import EventoAuditoriaManutencao
 from .catalogs import StatusCarga, StatusProgresso, TipoCarga
 from .choices import (
     AcaoResolucaoValidacao,
@@ -66,6 +67,7 @@ __all__ = [
     "EnvioOrganogramaProdest",
     "EscopoMapeamentoCargo",
     "EventoIntegracaoProdest",
+    "EventoAuditoriaManutencao",
     "FaseIntegracaoProdest",
     "FaseProcessoCargaInicial",
     "HistoricoProcessoCargaInicial",

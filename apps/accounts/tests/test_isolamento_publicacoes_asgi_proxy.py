@@ -7,14 +7,17 @@ import requests
 from django.db import connection
 
 from apps.accounts.models import UserRole
-from apps.accounts.tests.test_decisao_publicacoes_interna import (  # pylint: disable=unused-import
-    sessao_publicacoes,
+from apps.accounts.tests.test_decisao_publicacoes_interna import (
+    sessao_publicacoes as _fixture_sessao_publicacoes,
 )
 from apps.accounts.tests.test_decisao_interna_banco import _sessao
 from apps.accounts.tests.test_isolamento_asgi_proxy import _perfil_asgi, _websocket
 from apps.accounts.tests.test_isolamento_proxy_tls import _porta_livre, _proxy_tls
 from apps.carga_org_lot.models import TokenEnvioCarga
 from apps.pub_institucional.models import ColetaPatriarcasEdocs
+
+# Expõe a fixture reutilizada ao pytest sem confundi-la com os argumentos dos testes.
+sessao_publicacoes = _fixture_sessao_publicacoes
 
 
 @pytest.mark.django_db(transaction=True)

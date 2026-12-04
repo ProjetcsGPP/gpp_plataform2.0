@@ -1,6 +1,6 @@
 # E5 — mutações, escopo e auditoria (01/12/2026)
 
-**Último complemento:** 03/12/2026. Cada incremento registra o estado e a
+**Último complemento:** 04/12/2026. Cada incremento registra o estado e a
 evidência daquela rodada; lacunas históricas não substituem as correções
 posteriores. O gate global continua parcial.
 
@@ -1301,6 +1301,403 @@ incremento. Nenhuma mudança experimental ou de frontend foi incluída.
 O checkpoint não autoriza migração 0022 no banco principal, cutover, novo Beat,
 PRODEST real ou uso de lotação como funcionalidade concluída. Quarentena do
 incidente continua preservada, sem recolocar mensagens na fila operacional.
+
+## Décimo quarto incremento — despacho da coleta mensal E-Docs (03/12/2026)
+
+Continuação autorizada após o checkpoint `517aa49`, em `PUB-011`/`PUB-022`/
+`PUB-028`. O catálogo de patriarcas é síncrono; o ponto Celery deste incremento
+é a coleta mensal, seu reencaminhamento e recuperação. E-Flow continua
+síncrono. Não se alteraram autenticação, política IAM, API pública ou tarefas
+de Carga/lotação.
+
+### Reprodução e contrato implementado
+
+**16 falhas em 11,49 s** antes da correção: exceção na construção/publicação
+da assinatura depois de persistir; monitor interrompido; confirmação perdida
+após avanço de estado; falha na montagem da resposta com despacho já ocorrido.
+Não eram falhas do executor. Serviço e auditoria de intenção já eram atômicos,
+mas faltava a fronteira HTTP e o tratamento da falha do publicador pós-commit.
+
+- POST de criação e de reencaminhamento agora incluem a serialização na
+  transação: falha anterior ao commit desfaz a operação e seus callbacks.
+- O despachante recebe somente o UUID em string e é chamado após commit. Uma
+  exceção mantém `202`/ID/revisão persistidos e tenta registrar auditoria de
+  sistema `DESPACHO_PENDENTE`, com origem `API`/`MONITOR`, sem segredo, texto da
+  exceção, traceback ou URL. A exceção não comprova recusa pelo broker.
+- O evento não altera situação, revisão, criador, seleção congelada, datas,
+  resultados ou publicações. Pode ocorrer após o worker avançar. Não é estado
+  novo, erro da execução ou notificação WebSocket de mudança de situação.
+- Falha da auditoria tem transação própria e log redigido de contingência;
+  falha do sink de log não impede tentar a auditoria. Sem banco e log pode
+  faltar evidência de despacho; não se afirma que ela foi salva.
+- O monitor continua nas demais revisões, preservando UUIDs e intervalos.
+  `reencaminhadas` mantém o significado de intenção local registrada, não ACK
+  do broker. Worker mantém a guarda IAM e o bloqueio PostgreSQL. Não há novo
+  retry inline, reinício de execução ou alteração de política interna Celery.
+
+Fonte: [despachante de Publicações](../../apps/pub_institucional/services/despacho_coleta_edocs.py)
+e [testes de despacho](../../apps/pub_institucional/tests/test_despacho_coletas_edocs.py).
+O enum de auditoria é ampliado pela migração `0017`, somente metadados de
+choices; não muda o enum de situação, campo físico ou registros existentes.
+Aplicação/rollback operacional e coexistência continuam em seus gates, sem
+aplicar migrações no banco principal nesta rodada.
+
+### Evidência dirigida
+
+Na primeira regressão após a correção, **57 aprovações/uma falha**: um
+substituto antigo `list.append` não aceitava o novo parâmetro interno de origem.
+Corrigidos os três substitutos pertinentes, sem relaxar as asserções sobre
+UUID/revisão/ator. A execução dirigida final dessa etapa concluiu com
+**69 aprovados em 46,79 s**, incluindo 27 casos novos e 42 regressões. Não
+somar essa contagem com a regressão ampliada.
+
+Os casos novos cobrem criar/reencaminhar, construção ou publicação da
+assinatura, exceção de transporte/inesperada, `202`/revisão/ator, rollback da
+serialização, monitor continuando e preservando os IDs, confirmação perdida
+com `EXECUTANDO/SUCESSO/ERRO`, auditoria SQL/Python, log indisponível, negativas
+`401/403/503`, origem inválida e três guardas do runner.
+
+Dois ensaios usam Redis e worker reais, com transporte IAM e cliente E-Docs
+sintéticos. Broker inicialmente indisponível preserva a revisão; após a partida
+do Redis próprio o monitor publica só o UUID na fila exclusiva e o worker
+executa a lógica real: autorização positiva produz cinco fontes e uma conclusão;
+autorização revogada encerra antes da primeira consulta E-Docs. Reentrega do
+mesmo UUID não repete catálogo/fontes nem inicia outra execução. Não simula
+aceite pela API oficial, queda em voo, AOF ou topologia operacional.
+
+```bash
+.venv/bin/pytest -q -o addopts='' \
+  apps/pub_institucional/tests/test_despacho_coletas_edocs.py \
+  apps/pub_institucional/tests/test_atomicidade_coletas.py \
+  apps/pub_institucional/tests/test_edocs_mensal.py \
+  --reuse-db --tb=line --show-capture=no
+```
+
+### Isolamento e limites do ensaio
+
+O [runner próprio](../../apps/pub_institucional/tests/despacho_ensaio_runner.py)
+valida banco de testes, URLs de leitura/escrita exatas, transporte Redis,
+hostname loopback e porta diferente de 6379 antes de publicar. Confere também
+UUID e solicitante persistidos. A porta fica reservada por socket sem listen
+durante a prova de falha de conexão; depois valida-se o processo Redis próprio
+antes da publicação de recuperação. Publicador e worker rodam em subprocessos,
+com cache/canais em memória, e-mail dummy e sem acesso a IAM/E-Docs reais.
+Logs do runner final vão somente para o stderr capturado pelo ensaio, não
+para os handlers de arquivo do perfil operacional.
+
+### Fechamento da rodada
+
+Regressão ampliada: **1.234 aprovados em 327,26 s**, sem falhas/skips reportados.
+Executado o comando amplo do incremento 13, acrescido de
+`apps/core/test_isolamento_publicacoes_piloto.py::test_plano_migracao_e_reversao_sem_alterar_banco_de_testes`;
+os 27 casos novos são descobertos automaticamente. Isso inclui a versão final
+do runner com logging isolado. Não é suíte integral/cobertura global ou CI
+remoto, nem se somam as contagens dirigidas/ampliadas.
+
+- Flake8 aprovado e Pylint **10/10** nos oito Python deste incremento.
+- Django `check` aprovado; `makemigrations --check --dry-run` sem alterações;
+  `migrate --check` sem pendências somente no `test_gpp_plataform`, com destino
+  fixado antes do setup. A migração `0017` entrou na preparação desse banco
+  exclusivo da suíte, sem aplicar migração operacional.
+- SQL gerado de ida/volta da `0017` conferido: **sem DDL/DML**, somente
+  metadados de choices. Não foi executado rollback; plano não substitui ensaio
+  de implantação/retorno operacional ou compatibilidade A/B com novos eventos.
+- OpenAPI gerado em `/tmp` e validado: **zero erros/nove avisos de enums**.
+  Conferidos `202` nos dois POSTs, novo tipo no enum de auditoria e as mesmas
+  quatro situações da coleta. O rótulo público canônico não foi alterado.
+- Sete documentos/107 links locais válidos e `git diff --check` aprovado.
+
+Não há novo acesso ao broker compartilhado ou à quarentena do incremento 13.
+Não é outbox: morte entre commit e callback depende de varredura/infraestrutura.
+Não fecha todos os endpoints E5, métricas/Monitor, versões mistas ou cutover.
+Frontend, `.env`, credenciais e banco principal preservados; sem commit/push
+ou ativação neste incremento.
+
+## Décimo quinto incremento — fronteira das importações de Carga (04/12/2026)
+
+Retomada de FEC-01 pela importação adicional de planilha em conjunto. O escopo
+é integridade local dos fluxos existentes, **não** concluir lotação, criar
+tarefas de envio de lotação ou ampliar o aceite junto à PRODEST.
+
+### Falhas reproduzidas e correções
+
+- A importação adicional persistia arquivo, itens e eventos antes de compor a
+  resposta. Uma falha nessa composição deixava gravação apesar do erro HTTP.
+  A mesma lacuna foi reproduzida em `create`, `upload` e
+  `criar-organograma-inicial`, para organograma e lotação quando aplicável.
+  Gravação, representação, cabeçalhos e construção da resposta de sucesso
+  agora compartilham a transação local de cada entrada.
+- A validação podia observar conjunto aberto; homologação/cancelamento em
+  outra conexão durante a leitura não impediam a inclusão posterior. A criação
+  agora recarrega e bloqueia processo e conjunto, nessa ordem já utilizada
+  pelo workflow, e verifica novamente se aceita importações. O fechamento
+  confirmado impede a gravação, sem desfazer o evento do outro gestor.
+- Arquivo de lotação ilegível era marcado como rejeitado e depois tinha esse
+  estado sobrescrito pela classificação de pendências, resultando em `201`.
+  Leitura incompleta conserva `REJEITADA`; a resposta é `400`. Arquivo,
+  diagnóstico e auditoria de recebimento permanecem intencionalmente guardados.
+  Essa exceção funcional ocorre **fora** da transação já confirmada, diferente
+  de uma falha técnica que deve desfazer a importação.
+
+Nenhum campo, estado, migração ou contrato IAM foi criado. A autoria continua
+vindo da decisão IAM, usando o mecanismo compartilhado de auditoria existente.
+
+### Provas dirigidas
+
+[32 casos novos](../../apps/carga_org_lot/tests/test_atomicidade_importacao_adicional.py)
+aprovados em **11,95 s**, exclusivamente em `test_gpp_plataform`:
+
+| Fronteira | Prova |
+| --- | --- |
+| Inclusão adicional | URI determina patriarca, organograma e conjunto, ignorando IDs e autoria forjados; arquivo/hash e evento `PLANILHA_IMPORTADA` com autoria IAM. |
+| Negativas | `401/403/503` sem alteração nas tabelas de Carga. Decisão IAM simulada, não novo ensaio de transporte. |
+| Conjunto fechado | Quatro estados fechados para inclusão recusam a planilha sem efeitos; duas disputas com conexão PostgreSQL distinta confirmam homologação/cancelamento após a validação e antes da gravação. |
+| Auditoria | Falha sintética ou erro SQL real após inserir o evento desfaz arquivo, itens e histórico dessa inclusão. |
+| Resposta | Falhas de representação/construção na inclusão adicional; representação/cabeçalhos/construção nas outras três entradas, cobrindo organograma e lotação quando aplicável. |
+| Rejeição funcional | Inclusão adicional, criação comum e upload recusam arquivo ilegível com `400`, preservando evidência rejeitada. |
+
+A comparação percorre as tabelas do domínio antes/depois; as disputas usam
+transições reais em outra conexão, não mock de fechamento. As falhas de
+resposta e decisão IAM são injetadas. Antes da correção, foram reproduzidos
+persistência após erro, aceitação após fechamento e `201` de arquivo ilegível.
+O ponto de injeção da construção de `Response` cobre também a implementação
+herdada do DRF, não somente o alias importado na view.
+
+### Validação final do incremento
+
+**730 aprovados em 266,95 s**, sem falhas ou skips. Comando:
+
+```bash
+.venv/bin/python -m pytest -q -o addopts='' --reuse-db \
+  --tb=line --show-capture=no --maxfail=5 \
+  apps/carga_org_lot/tests \
+  apps/accounts/tests/test_mutacoes_dominios_iam.py \
+  apps/core/tests/test_fronteiras_dominio.py \
+  apps/core/tests/test_fronteiras_dinamicas.py \
+  apps/core/tests/test_limpeza_banco_teste.py
+```
+
+Inclui os 32 casos novos, a regressão de Carga e a matriz negativa IAM de
+Carga/Publicações. Execuções dirigidas e ampliadas não são somadas. A suíte
+completa/cobertura global de 03/12 não foi repetida nem convertida em prova
+de hoje. Foi utilizada a `.venv` original, sem atualização; o ambiente candidato
+temporário de 03/12 já não estava disponível. A correção dos pins e os achados
+de segurança continuam com os limites registrados em FEC-02.
+
+- Flake8 aprovado nos quatro Python do incremento; Pylint **9,93/10**, com
+  avisos de tamanho/complexidade no serializer existente. O perfil
+  `config/settings/acoes_piloto.py` foi revalidado separadamente: Flake8 sem
+  F405 e Pylint **10/10**, sem nova alteração.
+- Django `check` aprovado; `makemigrations --check --dry-run` sem alterações;
+  `migrate --check` sem pendências. Destino fixado antes do setup, conferido
+  por `current_database()` e execução serializada somente em
+  `test_gpp_plataform`; nenhuma migração aplicada por esses comandos.
+- OpenAPI gerado em `/tmp` e validado: **zero erros/nove avisos de enums**.
+- Quatro documentos/101 destinos locais conferidos sem link quebrado;
+  `git diff --check` aprovado. Sem nova varredura global de segredos/auditoria
+  de dependências ou execução de CI remoto nesta rodada.
+
+**Limites:** construir `Response` dentro da transação não torna atômicos a
+renderização posterior, o transporte HTTP ou a recepção pelo navegador. Não
+autoriza repetir POST após perda da resposta. Não houve chamada externa,
+acesso ao broker, migração operacional, ativação, alteração de `.env`/frontend
+ou publicação Git. O estado global de segurança de FEC-02 permanece separado;
+não foi removido log rastreado nem reescrito histórico nesta rodada.
+
+## Décimo sexto incremento — CRUDs auxiliares e legados de Carga (04/12/2026)
+
+FEC-01 continua pela matriz de **32 operações**: POST/PUT/PATCH/DELETE dos
+três catálogos de status/tipo, cargo de referência, variação, mapeamento por
+patriarca, carga legada e histórico legado. A contagem de 58 do inventário de
+02/12 é preservada: não surgiram rotas, permissões ou tarefas novas.
+
+### Reprodução e correção
+
+1. A gravação/exclusão estava fora de uma transação que incluísse a operação
+   e a composição da resposta. Falha após `save`/cascata ou ao representar/
+   construir a resposta deixava efeitos confirmados. A matriz inicial teve
+   **89 falhas, 39 aprovações e um erro de teardown em 18,60 s**: 88 falhas
+   reproduzem essa fronteira; a outra e o teardown decorrem do limite de
+   tamanho abaixo, que abortava a transação da fixture. Não são 90 falhas de
+   domínio distintas.
+2. O campo explícito de entrada `strtoken`, embora write-only, não validava o
+   máximo de 200 caracteres da coluna. Entrada maior alcançava o PostgreSQL
+   e causava `DataError`. O serializer agora recusa com `400` antes de gravar;
+   o campo continua fora da resposta, sem registrar seu conteúdo em log.
+3. PUT/PATCH dos três catálogos permitiam reendereçar a chave primária.
+   **Seis reproduções retornaram `200` indevidamente**. Agora o identificador
+   continua obrigatório/informável na criação, mas é imutável na edição;
+   enviar o mesmo valor continua permitido. A recusa vale também quando a
+   chave de destino já pertence a outro registro.
+
+O mecanismo genérico opt-in
+[`MutacaoAtomicaMixin`](../../common/mixins.py) fica em `common`, sem consultar
+modelos de negócio ou IAM. Foi aplicado explicitamente somente aos oito CRUDs
+auxiliares de Carga. PATCH utiliza a mesma fronteira de `update` do DRF.
+Autorização continua no guard anterior à mutação; não se mantém transação de
+gravação aberta para chamar o IAM. Outros consumidores existentes de `common`
+não foram alterados automaticamente; não houve mudança de contrato IAM.
+
+**Não aplicar indistintamente a importações:** rejeições funcionais que guardam
+arquivo/diagnóstico precisam do commit delimitado pelo domínio, conforme o
+incremento 15. Renderização posterior, entrega HTTP e serviços externos não
+participam desta transação, e perda da resposta não autoriza retry de POST.
+
+### Provas por fronteira
+
+[192 casos dirigidos](../../apps/carga_org_lot/tests/test_atomicidade_catalogos_legados.py)
+aprovados em **39,15 s**, somente em `test_gpp_plataform`:
+
+| Prova | Casos | Alcance |
+| --- | ---: | --- |
+| Efeito autorizado | 32 | Operações reais dos oito CRUDs; cinco modelos preservam criador e recebem autor IAM, ignorando autoria forjada; três catálogos não possuem esses campos. O token legado não sai na resposta. |
+| Rollback | 88 | 32 falhas após gravação/exclusão, 32 ao construir resposta e 24 na representação; comparação das tabelas de Carga antes/depois, inclusive cascata do histórico ligado à carga. |
+| Validação de entrada | 24 | POST/PUT/PATCH recusam dado inválido e preservam o banco; erros no envelope canônico `errors`, inclusive limite do campo write-only. |
+| Identificador imutável | 12 | PUT/PATCH dos três catálogos recusam outra chave, existente ou não, preservando ambos os registros. |
+| Integridade de vínculo | 12 | POST/PUT/PATCH de variação, mapeamento, carga e histórico recusam referência inexistente sem efeito. Não é prova de escopo usuário–patriarca. |
+| Exclusão/proteção | 8 | Cinco recursos em uso retornam `400` sem alteração; exclusão de mapeamento/histórico preserva pais; exclusão da carga mantém a cascata legada sobre seus detalhes. |
+| Transação/callback | 16 | Nos POSTs com transações PostgreSQL reais, IAM simulado é chamado fora do bloco atômico; gravação ocorre dentro dele; callback roda após commit ou é descartado se a composição da resposta falhar. |
+
+Uma execução intermediária após ampliar as asserções parou com quatro falhas
+porque o teste procurava o campo de validação na raiz, em vez de `errors`.
+Corrigida a asserção para o envelope existente, sem modificar o handler ou
+atribuir essa divergência do teste a uma nova falha do produto.
+
+**Conciliação com o inventário do incremento 6:** as linhas de catálogos
+(12 operações), cargos/mapeamento (12) e carga/histórico legado (8) passam
+a ter as provas de efeito e rollback descritas aqui. A antiga coluna de
+pendências de 02/12 não é prova do estado atual dessas 32 operações.
+Importações e resolução/incorporação já receberam provas nos incrementos
+7/8, complementadas pelo 15 para inclusão adicional/resposta. Isso não elimina
+as ressalvas de histórico, retenção, concorrência exaustiva ou efeitos externos.
+
+### Fechamento da rodada
+
+Regressão ampliada: **971 aprovados em 315,07 s**, sem falhas ou skips:
+
+```bash
+.venv/bin/python -m pytest -q -o addopts='' --reuse-db \
+  --tb=line --show-capture=no --maxfail=5 \
+  apps/carga_org_lot/tests common/tests \
+  apps/accounts/tests/test_mutacoes_dominios_iam.py \
+  apps/core/tests/test_fronteiras_dominio.py \
+  apps/core/tests/test_fronteiras_dinamicas.py \
+  apps/core/tests/test_limpeza_banco_teste.py
+```
+
+Inclui os 192 casos novos e não deve ser somada à contagem dirigida.
+Handlers/serializers/ORM são reais; IAM e falhas técnicas são simulados.
+Os casos de commit/callback usam transações PostgreSQL reais. A suíte inclui
+os consumidores já testados de `common`, sem converter isso em ensaio remoto
+de todas as apps ou em nova validação global/cobertura.
+
+- Flake8 aprovado e Pylint **10/10** nos sete Python do incremento.
+- Django `check` aprovado; `makemigrations --check --dry-run` sem alterações;
+  `migrate --check` sem pendências apenas no banco de testes. Destino fixado
+  antes do setup, conferido por `current_database()` e uso serializado.
+- OpenAPI gerado em `/tmp` e validado: **zero erros/nove avisos de enums**;
+  conferidos `maxLength: 200` e `writeOnly` no campo legado. Não há nova rota
+  nem migração para esse limite, já existente na coluna.
+- Links locais dos quatro documentos e `git diff --check` aprovados.
+  Sem nova auditoria global de dependências/segredos ou CI remoto. Utilizada
+  a `.venv` original, sem atualizar o ambiente operacional; FEC-02 permanece
+  com os bloqueios e evidências datadas do plano.
+
+### Limites de auditoria e escopo
+
+- A proteção transacional **não cria histórico append-only**. Os três catálogos
+  de status/tipo ainda não têm campos de autoria; os demais guardam criador e
+  última edição. DELETE legado continua físico/cascata onde já era assim;
+  não foi convertido em retenção auditável por simplesmente passar no teste.
+- A regra de exclusão somente lógica de **Patriarca** não foi alterada.
+  Retenção independente, trilha de manutenção/negativas e decisões de remoção
+  das entidades auxiliares continuam necessárias antes do aceite global.
+- Não há prova exaustiva de concorrência/unicidade dos catálogos, escrita
+  direta por ORM/admin, rollback distribuído ou confirmação PRODEST.
+- Nenhum modelo, migração, perfil, flag, segredo, `.env`, frontend ou serviço
+  operacional foi alterado. Sem acesso a APIs/broker externos ou publicação
+  Git. Segurança FEC-02 e gates de versões/operação continuam separados.
+
+## Décimo sétimo incremento — trilha de manutenção independente (04/12/2026)
+
+Implementado o [contrato local de auditoria](BACKEND_CARGA_AUDITORIA_MANUTENCAO.md)
+dos oito CRUDs do incremento 16. O registro pertence a Carga e reutiliza a
+base auditável comum, ator existente e transações do domínio. Não há FK para
+objeto/usuário/processo e nenhuma gravação no IAM ou em outra app.
+
+Cada inclusão, PUT/PATCH e exclusão bem-sucedida registra ator, correlação,
+recurso/ID e snapshots mínimos. A cascata legada de carga também registra
+cada detalhe removido. Token nunca é copiado ou transformado em hash; texto
+livre de mensagem vira tamanho/digest. Log técnico é pós-commit e sem payload.
+Eventos recusam edição/exclusão pelas operações ORM suportadas; não equivale
+a proteção contra SQL privilegiado ou a política institucional de retenção.
+
+A migração aditiva **0023** foi aplicada somente pela preparação da suíte em
+`test_gpp_plataform`. A aplicação operacional é pré-requisito para executar
+esse código no banco principal e continua no gate final. Retorno de binário
+conserva a tabela; o guard de reversão impede apagar uma trilha preenchida.
+Não foi executada reversão DDL/backup/restauração operacional nesta rodada.
+
+### Provas dirigidas
+
+[232 testes novos](../../apps/carga_org_lot/tests/test_auditoria_manutencao.py)
+aprovados em **50,41 s**:
+
+- 32 operações com autoria IAM e snapshots, inclusive nos três catálogos que
+  não possuem campos de autor no próprio registro.
+- 64 injeções de falha após inserir o evento, por exceção sintética/SQL real;
+  mutação, evento e cascata são desfeitos na mesma transação.
+- Sobrevivência após excluir objeto; bloqueio ORM de edição/exclusão/lote/
+  upsert/ignore e de instância nova tentando sobrescrever PK antiga.
+- Allowlist, token fora da trilha, resumo de mensagem e evento por detalhe
+  excluído; correlação validada e campos de autoria/snapshot forjados ignorados.
+- Oito disputas reais entre dois gestores/conexões. O ensaio observa
+  `wait_event_type = Lock` no PostgreSQL antes de liberar o primeiro escritor;
+  ambos concluem com atores distintos e cadeia antes/depois preservada.
+- Log técnico somente após commit; falha de composição de resposta não deixa
+  log de sucesso nem evento; guard de reversão testado com trilha vazia/cheia,
+  sem executar DROP ou afirmar ensaio completo de rollback.
+
+Na primeira execução, uma asserção serializava datas sem conversão e o lock
+`OF self` gerava SQL inválido para `db_table` qualificado por schema. A asserção
+foi corrigida; a consulta do domínio agora elimina `select_related` antes de
+aplicar o lock, sem alterar o backend PostgreSQL global. A rodada inicial
+teve três falhas, não aprovadas silenciosamente. Não se infere correção
+global de todas as combinações de joins/concorrência a partir desses casos.
+
+### Validação final
+
+Regressão ampliada: **1.203 aprovados em 376,84 s**, sem falhas ou skips,
+usando o comando do incremento 16 (Carga, `common`, negativas IAM e controles
+de fronteira). Inclui os 232 casos novos e os 192 do incremento anterior;
+não somar as execuções dirigidas. Não é suíte completa/cobertura global nem
+novo ensaio de transporte IAM/proxy/broker/PRODEST reais.
+
+- Flake8 aprovado e Pylint **10/10** nos nove Python funcionais/de testes
+  alterados; Flake8 explícito também aprovado na migração 0023.
+- Django `check` aprovado; `makemigrations --check --dry-run` sem alterações;
+  `migrate --check` sem pendências somente em `test_gpp_plataform`.
+- Checks serializados, destino fixado antes do setup e confirmado por
+  `current_database()`. Consulta ao catálogo físico da tabela **de testes**
+  confirmou zero FKs. Não é conferência do catálogo/grants operacional.
+- SQL de ida da 0023 gerado/conferido, sem executá-lo: criação aditiva,
+  sem FK/DROP. Guard de reversão exercitado sem DDL; backup/restauração e
+  reversão real continuam no gate final.
+- OpenAPI gerado em `/tmp` e validado: **zero erros/nove avisos de enums**.
+  Não foi criado contrato HTTP novo para consultar a trilha.
+- Links locais e `git diff --check` aprovados. Sem nova auditoria global de
+  dependências/segredos ou CI remoto; utilizada a `.venv` original, preservada.
+
+### Alcance e pendências
+
+Não há backfill inventado, endpoint/capability nova ou alteração no frontend.
+Escritas ORM/admin/aprendizado automático e históricos antigos não ganham
+esta trilha por signal; auditoria de tentativas negadas, visões de Publicações,
+retenção histórica e proteção operacional continuam pendentes. Isso fecha
+a lacuna de trilha das **32 manutenções HTTP** neste recorte, não FEC-01 global.
+Nenhuma flag, credencial, `.env`, API/broker externo ou serviço em uso foi
+alterado. Segurança FEC-02 continua separada, sem rotação/expurgo ou retirada
+de log do Git. Sem commit/push nesta rodada.
 
 ## Pendências e interpretação
 

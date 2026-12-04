@@ -71,8 +71,12 @@ def test_credencial_de_servico_invalida_nao_consulta_sessao():
         {"acao": "view_importacaoplanilha", "credenciais_usuario": CORPO["credenciais_usuario"] * 2},
         {"acao": "view_importacaoplanilha", "credenciais_usuario": CORPO["credenciais_usuario"] * 9},
         {"acao": "view_importacaoplanilha", "credenciais_usuario": [{"nome_cookie": "outro", "valor": "abc"}]},
-        {"acao": "view_importacaoplanilha", "credenciais_usuario": [{"nome_cookie": "gpp_session_PORTAL", "valor": ""}]},
-        {"acao": "view_importacaoplanilha", "credenciais_usuario": [{"nome_cookie": "gpp_session_PORTAL", "valor": "x", "extra": 1}]},
+        {"acao": "view_importacaoplanilha", "credenciais_usuario": [
+            {"nome_cookie": "gpp_session_PORTAL", "valor": ""},
+        ]},
+        {"acao": "view_importacaoplanilha", "credenciais_usuario": [
+            {"nome_cookie": "gpp_session_PORTAL", "valor": "x", "extra": 1},
+        ]},
         {"acao": "View_importacaoplanilha", "credenciais_usuario": CORPO["credenciais_usuario"]},
         [CORPO],
     ],

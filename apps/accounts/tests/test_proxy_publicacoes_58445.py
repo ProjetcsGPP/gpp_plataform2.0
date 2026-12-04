@@ -18,12 +18,14 @@ import pytest
 import requests
 from django.db import connection
 
-from apps.accounts.tests.test_decisao_publicacoes_interna import (  # pylint: disable=unused-import
-    sessao_publicacoes,
+from apps.accounts.tests.test_decisao_publicacoes_interna import (
+    sessao_publicacoes as _fixture_sessao_publicacoes,
 )
 from apps.accounts.tests.test_decisao_interna_banco import _sessao
 from apps.accounts.tests.test_isolamento_asgi_proxy import _perfil_asgi, _websocket
 
+# Expõe a fixture reutilizada ao pytest sem confundi-la com o argumento do teste.
+sessao_publicacoes = _fixture_sessao_publicacoes
 
 INFRA = Path(__file__).resolve().parents[3] / "infra/publicacoes-dev"
 PORTA_PROXY = 58445

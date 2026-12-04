@@ -252,27 +252,24 @@ class TestUserCreateWithRole:
         assert not User.objects.filter(username="").exists()
 
     def test_app_bloqueada_retorna_400_ou_403(self, client_portal_admin):
-        from apps.accounts.models import Aplicacao, Role
+        from apps.accounts.models import Aplicacao
+        from apps.accounts.tests.factories import make_role
 
-        try:
-            app_blk = Aplicacao.objects.get(codigointerno="APP_BLOQUEADA")
-            role_blk = Role.objects.filter(aplicacao=app_blk).first()
-        except Aplicacao.DoesNotExist:
-            pytest.skip("APP_BLOQUEADA nao presente nas fixtures")
-        if not role_blk:
-            pytest.skip("Nenhuma Role para APP_BLOQUEADA nas fixtures")
+        app_blk = Aplicacao.objects.get(codigointerno="APP_BLOQUEADA")
+        assert app_blk.isappbloqueada
+        role_blk = make_role(codigoperfil="ENSAIO_APP_BLOQUEADA", aplicacao=app_blk)
+        dados = self._payload_com_role("bloqueada")
+        dados.update(username="blk_user", aplicacao_id=app_blk.pk, role_id=role_blk.pk)
+        quantidades = (User.objects.count(), UserProfile.objects.count(), UserRole.objects.count())
         resp = client_portal_admin.post(
             CREATE_ROLE_URL,
-            {
-                "username": "blk_user",
-                "password": "NovaSenha@2026",
-                "name": "Bloqueada",
-                "aplicacao_id": app_blk.pk,
-                "role_id": role_blk.pk,
-            },
+            dados,
             format="json",
         )
-        assert resp.status_code in (400, 403)
+        assert resp.status_code == 400
+        assert "aplicacao_id" in resp.data["errors"]
+        assert not User.objects.filter(username="blk_user").exists()
+        assert (User.objects.count(), UserProfile.objects.count(), UserRole.objects.count()) == quantidades
 
     def test_gestor_nao_pode_criar_user_com_role(self, client_gestor):
         resp = client_gestor.post(

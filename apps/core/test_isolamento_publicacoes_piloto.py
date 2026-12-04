@@ -45,7 +45,11 @@ def test_http_exclusivo_e_vivacidade_por_processo():
         ),
         "config.urls_plataforma_separada_piloto": (
             ("/api/accounts/me/", "/api/portal/dashboard/"),
-            ("/api/pub-institucional/patriarcas/", "/api/public/v1/publicacoes-institucionais/vigente/", "/api/carga-org-lot/patriarcas/"),
+            (
+                "/api/pub-institucional/patriarcas/",
+                "/api/public/v1/publicacoes-institucionais/vigente/",
+                "/api/carga-org-lot/patriarcas/",
+            ),
             "plataforma",
         ),
     }

@@ -411,7 +411,9 @@ class AccountsSession(models.Model):
             self.save(update_fields=["revoked", "revoked_at"])
 
     def __str__(self):
-        return f"{self.user_id} - {self.session_key} - {self.app_context}"
+        # __repr__ e mensagens do admin também usam este texto. A chave é
+        # credencial de sessão, não identificador para logs ou auditoria.
+        return f"Sessão {self.pk} - usuário {self.user_id} - {self.app_context}"
 
 
 # =====================

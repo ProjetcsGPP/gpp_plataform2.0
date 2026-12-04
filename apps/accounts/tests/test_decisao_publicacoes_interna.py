@@ -168,7 +168,10 @@ def test_api_administrativa_usa_iam_sem_consultas_locais(sessao_publicacoes):
         patch.object(AppContextMiddleware, "_authenticate_specific_cookie", side_effect=AssertionError("sessão local")),
         patch.object(ApplicationContextMiddleware, "_resolve_application", side_effect=AssertionError("app local")),
         patch.object(RoleContextMiddleware, "_load_roles", side_effect=AssertionError("roles locais")),
-        patch("apps.pub_institucional.permissoes_iam.AuthorizationService", side_effect=AssertionError("autorização local")),
+        patch(
+            "apps.pub_institucional.permissoes_iam.AuthorizationService",
+            side_effect=AssertionError("autorização local"),
+        ),
     ):
         resposta = cliente.get("/api/pub-institucional/patriarcas/")
     assert resposta.status_code == 200

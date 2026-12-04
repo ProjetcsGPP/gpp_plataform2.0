@@ -33,6 +33,7 @@ class TipoEventoColetaMensalEdocs(models.TextChoices):
     ERRO = "ERRO", "Coleta concluída com erro"
     REENCAMINHADA = "REENCAMINHADA", "Solicitação reencaminhada"
     AUTORIZACAO_VALIDADA = "AUTORIZACAO_VALIDADA", "Autorização revalidada"
+    DESPACHO_PENDENTE = "DESPACHO_PENDENTE", "Despacho na fila não confirmado"
 
 
 class CompetenciaEdocs(ModeloAuditavel):
