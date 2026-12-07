@@ -99,6 +99,11 @@ os testes TLS usam contêineres nginx temporários com certificado de ensaio.
 Isso não ativa os perfis operacionais nem altera Redis/proxy existentes.
 O código exige `test_gpp_plataform` como destino exclusivo dos ensaios.
 
+A instalação atualiza o bootstrap `pip` do ambiente descartável e executa
+`pip-audit` sobre todas as distribuições instaladas antes dos demais checks,
+sem IDs ignorados. A pinagem corretiva de `filelock>=4.3.0` é preservada por
+regressão em `apps/core/tests/test_dependencias_seguranca.py`.
+
 ---
 
 ## 🔍 Code Quality (antes dos testes)

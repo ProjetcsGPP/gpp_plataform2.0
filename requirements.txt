@@ -23,7 +23,7 @@ djangorestframework_simplejwt==5.5.1
 drf-nested-routers==0.95.0
 drf-spectacular==0.28.0
 et_xmlfile==2.0.0
-filelock==4.2.1
+filelock==4.3.0
 identify==2.6.18
 inflection==0.5.1
 iniconfig==2.3.0

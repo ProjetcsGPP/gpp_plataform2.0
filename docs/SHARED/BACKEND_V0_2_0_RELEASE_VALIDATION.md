@@ -47,6 +47,26 @@ CodeQL não ignora erro da análise; Trivy bloqueia achados altos/críticos com
 correção disponível. A ausência de rotação/remediação dos segredos históricos
 já registrada no plano não foi transformada em aprovação de segurança.
 
+A auditoria atualizada desta rodada identificou avisos novos para
+`filelock==4.2.1`, além do `pip==24.0` fornecido ao criar a venv temporária.
+O requisito foi corrigido para `filelock==4.3.0`, conforme os
+[avisos oficiais](https://github.com/tox-dev/filelock/releases/tag/4.3.0), com
+regressão de versão mínima. O bootstrap pip é atualizado apenas no ambiente
+de validação. O CI também passa a auditar todas as distribuições instaladas
+com `pip-audit`, sem omitir IDs. Nenhum serviço em uso foi reiniciado.
+
+Revalidação local da candidata temporária em 07/12:
+
+- `pip check` aprovado; auditoria após correção: **122 distribuições, zero
+  vulnerabilidades conhecidas e zero omissões**.
+- `check`, `makemigrations --check --dry-run` e `migrate --check` aprovados,
+  com destino SQL `test_gpp_plataform` e somente leitura confirmados.
+- OpenAPI gerado e validado: zero erros, nove avisos preexistentes de enums.
+- Flake8 em `apps`, `common` e settings Ações; Pylint `apps`/`common`:
+  **9,98/10**. ShellCheck: 14 scripts. Sem reduzir os limites configurados.
+- As regressões do scanner e dos requisitos continuam obrigatórias; a suíte
+  integral remota é o gate do commit final, não substituída por estes checks.
+
 ## Gate desta candidata
 
 Este registro antecede o resultado remoto das correções. O histórico do PR e

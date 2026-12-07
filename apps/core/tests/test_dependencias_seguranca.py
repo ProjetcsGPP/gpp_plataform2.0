@@ -10,6 +10,7 @@ from packaging.version import Version
 
 @pytest.mark.parametrize("nome,versao_minima", [
     ("certifi", "2026.11.20"),
+    ("filelock", "4.3.0"),
     ("twisted", "26.10.0"),
     ("virtualenv", "21.14.13"),
 ])
