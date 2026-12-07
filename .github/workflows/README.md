@@ -47,6 +47,20 @@ Exemplos:
 * passwords
 * chaves de API
 
+O job `security` recebe `pull-requests: write` para que o Gitleaks possa
+publicar comentários no PR, além de `contents: read` e `security-events: write`
+usados pelos scanners existentes. A permissão adicional fica nesse job;
+o job de testes mantém a configuração de leitura de PR do workflow.
+
+Isso corrige a falha `Resource not accessible by integration` na publicação
+de comentários. Não desabilita a varredura, não ignora achados, não aumenta
+allowlists e não usa PAT ou `pull_request_target`. A condição existente que
+restringe o job a PRs do próprio repositório foi preservada. Falha do scanner
+continua sendo impeditiva para o merge, mesmo que o comentário seja publicado.
+
+Referências: [uso do token pela ação Gitleaks v2](https://github.com/gitleaks/gitleaks-action/blob/v2/README.md#environment-variables)
+e [permissões por job no GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idpermissions).
+
 ---
 
 ### 📦 Trivy
