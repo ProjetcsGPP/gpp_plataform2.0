@@ -4,6 +4,7 @@ attrs==26.1.0
 cfgv==3.5.0
 colorama==0.4.6
 celery==5.6.3
+certifi==2026.11.20
 channels==4.3.2
 channels-redis==4.3.0
 coverage==7.8.0
@@ -22,7 +23,7 @@ djangorestframework_simplejwt==5.5.1
 drf-nested-routers==0.95.0
 drf-spectacular==0.28.0
 et_xmlfile==2.0.0
-filelock==4.2.1
+filelock==4.3.0
 identify==2.6.18
 inflection==0.5.1
 iniconfig==2.3.0
@@ -61,9 +62,10 @@ rpds-py==0.30.0
 six==1.17.0
 sqlparse==0.6.0
 tomlkit==0.14.0
+Twisted==26.10.0
 typing_extensions==4.15.0
 tzdata==2025.3
 uritemplate==4.2.0
 validate-docbr==2.0.1
-virtualenv==21.14.10
+virtualenv==21.14.13
 xlrd==2.0.2

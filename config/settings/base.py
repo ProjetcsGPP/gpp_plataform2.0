@@ -40,6 +40,69 @@ SECRET_KEY = env("SECRET_KEY")
 DEBUG = False  # sobrescrito em development.py
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS", default=[])
 
+# Piloto de decisão IAM entre serviços. Sem previsão atual de hosts distintos:
+# HTTP só é permitido para IAM em loopback no mesmo host; para outro host,
+# exigir HTTPS verificado. Credencial exclusiva de Carga fica fora do Git.
+# As flags continuam desligadas até validar a topologia e os gates do piloto.
+IAM_DECISOES_INTERNAS_ATIVAS = env.bool(
+    "GPP_IAM_DECISOES_INTERNAS_ATIVAS", default=False
+)
+IAM_DECISOES_PUBLICACOES_ATIVAS = env.bool(
+    "GPP_IAM_DECISOES_PUBLICACOES_ATIVAS", default=False
+)
+IAM_DECISOES_ACOES_ATIVAS = env.bool(
+    "GPP_IAM_DECISOES_ACOES_ATIVAS", default=False
+)
+IAM_TOKEN_SERVICO_CARGA = env("GPP_IAM_TOKEN_SERVICO_CARGA", default="").strip()
+IAM_TOKEN_SERVICO_PUBLICACOES = env(
+    "GPP_IAM_TOKEN_SERVICO_PUBLICACOES", default=""
+).strip()
+IAM_TOKEN_SERVICO_ACOES = env("GPP_IAM_TOKEN_SERVICO_ACOES", default="").strip()
+IAM_URL_ACOES = env("GPP_ACOES_IAM_URL", default="").strip()
+ACOES_IAM_IDENTIDADE_HTTP_REMOTA_ATIVA = env.bool(
+    "GPP_ACOES_IAM_IDENTIDADE_HTTP_REMOTA_ATIVA", default=False
+)
+IAM_URL_PUBLICACOES = env("GPP_PUBLICACOES_IAM_URL", default="").strip()
+PUBLICACOES_IAM_IDENTIDADE_HTTP_REMOTA_ATIVA = env.bool(
+    "GPP_PUBLICACOES_IAM_IDENTIDADE_HTTP_REMOTA_ATIVA", default=False
+)
+PUBLICACOES_IAM_WEBSOCKET_REMOTO_ATIVO = env.bool(
+    "GPP_PUBLICACOES_IAM_WEBSOCKET_REMOTO_ATIVO", default=False
+)
+PUBLICACOES_IAM_ATIVIDADES_REMOTAS_ATIVAS = env.bool(
+    "GPP_PUBLICACOES_IAM_ATIVIDADES_REMOTAS_ATIVAS", default=False
+)
+PUBLICACOES_IAM_WEBSOCKET_REVALIDACAO_SEGUNDOS = max(
+    30,
+    min(300, env.int("GPP_PUBLICACOES_IAM_WEBSOCKET_REVALIDACAO_SEGUNDOS", default=300)),
+)
+IAM_URL_CARGA = env("GPP_CARGA_IAM_URL", default="").strip()
+# Piloto HTTP controlado: ainda depende dos middlewares locais de sessão/roles.
+# Não ativar como implantação independente antes dos gates de I2/I4.
+CARGA_IAM_DECISAO_REMOTA_ATIVA = env.bool(
+    "GPP_CARGA_IAM_DECISAO_REMOTA_ATIVA", default=False
+)
+# Piloto HTTP integral: remove leituras locais de sessão, aplicação e roles
+# somente para /api/carga-org-lot/. Requer o IAM produtor com usuario_nome.
+# Não ativar antes dos testes de I2/I4 no proxy e canal protegido.
+CARGA_IAM_IDENTIDADE_HTTP_REMOTA_ATIVA = env.bool(
+    "GPP_CARGA_IAM_IDENTIDADE_HTTP_REMOTA_ATIVA", default=False
+)
+# Piloto independente para conexões WebSocket de Carga. Também continua
+# dependente do middleware local de sessão até a extração de processo.
+CARGA_IAM_WEBSOCKET_REMOTO_ATIVO = env.bool(
+    "GPP_CARGA_IAM_WEBSOCKET_REMOTO_ATIVO", default=False
+)
+CARGA_IAM_ATIVIDADES_REMOTAS_ATIVAS = env.bool(
+    "GPP_CARGA_IAM_ATIVIDADES_REMOTAS_ATIVAS", default=False
+)
+# Somente no piloto remoto: limita o tempo de uma conexão ociosa sem nova
+# decisão IAM. O limite operacional fica entre 30 s e 5 min.
+CARGA_IAM_WEBSOCKET_REVALIDACAO_SEGUNDOS = max(
+    30,
+    min(300, env.int("GPP_CARGA_IAM_WEBSOCKET_REVALIDACAO_SEGUNDOS", default=300)),
+)
+
 # ─── Applications ───────────────────────────────────────────────────────────
 DJANGO_APPS = [
     # Deve preceder staticfiles para fornecer o runserver ASGI.
@@ -379,6 +442,15 @@ GPP_EDOCS_REQUEST_STALE_SECONDS = env.int(
     "GPP_EDOCS_REQUEST_STALE_SECONDS",
     default=120,
 )
+# Só ativar após TODOS os workers E-Docs adotarem bloqueio de execução.
+# Na implantação mista, um worker antigo não detém o bloqueio e pode ser
+# confundido com uma execução órfã.
+GPP_EDOCS_ORPHAN_RECOVERY_ENABLED = env.bool(
+    "GPP_EDOCS_ORPHAN_RECOVERY_ENABLED", default=False,
+)
+GPP_EDOCS_EXECUTION_STALE_SECONDS = env.int(
+    "GPP_EDOCS_EXECUTION_STALE_SECONDS", default=3600,
+)
 CELERY_BEAT_SCHEDULE = {
     "monitorar-envios-organograma-prodest": {
         "task": "carga_org_lot.monitorar_envios_organograma",
@@ -663,12 +735,18 @@ APPLICATION_DOMAIN_MAP = {
 # Prefixos: qualquer path que COMECE com estes valores é liberado pelo
 # AuthorizationMiddleware sem checagem de autenticação/roles.
 AUTHORIZATION_EXEMPT_PATHS = [
+    "/interno/iam/v1/decisoes-acoes/",  # M2M na propria view
+    "/interno/iam/v1/decisoes-atividade-publicacoes/",  # M2M na própria view
+    "/interno/iam/v1/decisoes-atividade/",  # M2M na própria view
+    "/interno/iam/v1/decisoes-publicacoes/",  # M2M na própria view
+    "/interno/iam/v1/decisoes/",  # autenticação M2M feita na própria view
     "/api/accounts/login/",  # login via sessão
     "/api/accounts/logout/",  # logout (IsAuthenticated no DRF, mas sem roles)
     "/api/accounts/auth/",  # AplicacaoPublicaViewSet (AllowAny) — seletor de login
     "/admin/",
     "/admin",
     "/api/health/",
+    "/api/ready/",
     "/api/public/v1/publicacoes-institucionais/",
     "/__debug__/",
     "/api/schema/",  # ← schema JSON
@@ -679,6 +757,13 @@ AUTHORIZATION_EXEMPT_PATHS = [
 # Endpoints públicos que não devem resolver sessão, aplicação ou roles. A lista
 # é deliberadamente mais restrita que AUTHORIZATION_EXEMPT_PATHS.
 PUBLIC_ANONYMOUS_PATHS = [
+    "/interno/iam/v1/decisoes-acoes/",  # sem cookie do navegador
+    "/interno/iam/v1/decisoes-atividade-publicacoes/",  # sem cookie do navegador
+    "/interno/iam/v1/decisoes-atividade/",  # sem cookie do navegador
+    "/interno/iam/v1/decisoes-publicacoes/",  # não resolver cookie do navegador
+    "/interno/iam/v1/decisoes/",  # não resolver cookie do navegador neste endpoint
+    "/api/health/",  # vivacidade: não depende do cadastro de aplicações/IAM
+    "/api/ready/",  # prontidão local: sem sessão ou decisão IAM
     "/api/public/v1/publicacoes-institucionais/",
 ]
 

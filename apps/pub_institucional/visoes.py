@@ -5,6 +5,7 @@
 from uuid import UUID
 
 from django.conf import settings
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
@@ -17,8 +18,6 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.services.authorization_service import AuthorizationService
-from apps.core.permissions import CanPermission
 from apps.pub_institucional.models import (ColetaEflow, ColetaMensalEdocs,
                                            ColetaPatriarcasEdocs,
                                            ConfiguracaoVisaoPublicacao,
@@ -45,6 +44,8 @@ from apps.pub_institucional.models import (ColetaEflow, ColetaMensalEdocs,
                                            TipoComparacaoPatriarca,
                                            TipoEventoAuditoriaEflow,
                                            TipoEventoAuditoriaPatriarca)
+from apps.pub_institucional.permissoes_iam import (
+    CanPermissionPublicacoes, PermissaoPublicacoesNegada, pode_acao_adicional)
 from apps.pub_institucional.serializadores import (
     SerializadorAlteracaoPreferenciaEflow,
     SerializadorAlteracaoSituacaoMunicipioEdocs, SerializadorArquivoEflow,
@@ -62,15 +63,18 @@ from apps.pub_institucional.serializadores import (
     SerializadorEventoAuditoriaPreferenciaEflow,
     SerializadorFonteBrutaColetaMensalEdocs, SerializadorHistoricoPublicacao,
     SerializadorImplantacaoPatriarcaEdocs,
+    SerializadorInclusaoLotePatriarcas,
     SerializadorIndicadoresMunicipaisEdocs,
     SerializadorIndicadorMunicipioSemEdocs, SerializadorMunicipioEdocs,
     SerializadorMunicipioIbge, SerializadorOpcaoMunicipioIbge,
     SerializadorPatriarcaEdocs, SerializadorPreferenciaExibicaoEflow,
     SerializadorPublicacao, SerializadorRemocaoSecaoPublicacao,
     SerializadorResultadoCalculoEflow,
+    SerializadorResultadoInclusaoLotePatriarcas,
     SerializadorResultadoMensalOrganizacaoEdocs,
     SerializadorResultadoMensalPatriarcaEdocs, SerializadorSelecaoColeta,
     SerializadorSolicitacaoColetaMensalEdocs,
+    SerializadorSolicitacaoPublicacao,
     SerializadorTotaisHistoricosEdocs, SerializadorTotaisResultadoMensalEdocs,
     SerializadorTransicaoPublicacao)
 from apps.pub_institucional.services.edocs_mensal import (
@@ -88,6 +92,7 @@ from apps.pub_institucional.services.patriarcas_edocs import (
     aplicar_decisao_divergencia_patriarca,
     definir_indicador_municipio_sem_edocs,
     definir_indicadores_municipais_patriarca, definir_selecao_coleta_patriarca,
+    incluir_novos_patriarcas_coleta,
     sincronizar_patriarcas_edocs)
 from apps.pub_institucional.services.publicacoes import (
     AtorAuditoriaPublicacao, ErroPublicacao, adicionar_secao, criar_publicacao,
@@ -143,14 +148,42 @@ class ConflitoPublicacao(APIException):
 
 
 class MixinPermissaoPorAcao:
-    """Seleciona a permissão técnica declarada para cada operação DRF."""
+    """Compõe a guarda e a apresentação da API administrativa de Publicações."""
 
-    permission_classes = [IsAuthenticated, CanPermission]
+    permission_classes = [CanPermissionPublicacoes, IsAuthenticated]
     mapa_permissoes: dict[str, str] = {}
+    permissoes_apresentacao: tuple[str, ...] = ()
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._permissoes_apresentacao = None
 
     def get_permissions(self):
         self.required_permission = self.mapa_permissoes.get(self.action)
         return [classe() for classe in self.permission_classes]
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        # Inclusive leituras que inicializam uma preferência. Não consultar
+        # IAM para montar ações depois de gravar/enfileirar a operação.
+        if self.permissoes_apresentacao:
+            self._obter_permissoes_apresentacao()
+
+    def _obter_permissoes_apresentacao(self):
+        # Composição específica de CanPermissionPublicacoes, sem novo
+        # autorizador e sem cache compartilhado entre requisições/sessões.
+        if self._permissoes_apresentacao is None:
+            permissoes = set()
+            for codigo in self.permissoes_apresentacao:
+                if pode_acao_adicional(self.request, codigo):
+                    permissoes.add(codigo)
+                elif codigo == self.required_permission:
+                    raise PermissaoPublicacoesNegada()
+            self._permissoes_apresentacao = permissoes
+        return self._permissoes_apresentacao
+
+    def pode_apresentar_acao(self, codigo):
+        return codigo in self._obter_permissoes_apresentacao()
 
 
 def _ator_do_usuario(usuario):
@@ -213,7 +246,7 @@ def _parametro_inteiro(request, nome):
 
 
 class VisaoIbgeBase(APIView):
-    permission_classes = [IsAuthenticated, CanPermission]
+    permission_classes = [CanPermissionPublicacoes, IsAuthenticated]
     required_permission = "view_municipioedocs"
 
     @staticmethod
@@ -281,6 +314,7 @@ class VisaoMunicipioEdocs(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSet):
     search_fields = ["nome", "codigo_ibge"]
     ordering_fields = ["nome", "codigo_ibge", "ativo", "atualizado_em"]
     ordering = ["nome", "codigo_ibge"]
+    permissoes_apresentacao = ("change_municipioedocs", "alterar_situacao_municipio_edocs")
     mapa_permissoes = {
         "list": "view_municipioedocs",
         "retrieve": "view_municipioedocs",
@@ -298,13 +332,8 @@ class VisaoMunicipioEdocs(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSet):
                 ativo=True,
             ).select_related("implantacao_edocs_observada")
         }
-        autorizacao = AuthorizationService(
-            self.request.user,
-            getattr(self.request, "application", None),
-        )
-        contexto["pode_alterar"] = autorizacao.can(
-            "alterar_situacao_municipio_edocs"
-        )
+        contexto["pode_corrigir_cadastro"] = self.pode_apresentar_acao("change_municipioedocs")
+        contexto["pode_alterar"] = self.pode_apresentar_acao("alterar_situacao_municipio_edocs")
         return contexto
 
     @extend_schema(
@@ -409,6 +438,11 @@ class VisaoPatriarcaEdocs(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSet):
         "atualizado_em",
     ]
     ordering = ["nome", "id"]
+    permissoes_apresentacao = (
+        "selecionar_patriarcas_coleta",
+        "alterar_indicador_municipio_sem_edocs",
+        "alterar_indicadores_municipais_edocs",
+    )
     mapa_permissoes = {
         "list": "view_patriarcaedocs",
         "retrieve": "view_patriarcaedocs",
@@ -458,17 +492,9 @@ class VisaoPatriarcaEdocs(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSet):
 
     def get_serializer_context(self):
         contexto = super().get_serializer_context()
-        autorizacao = AuthorizationService(
-            self.request.user,
-            getattr(self.request, "application", None),
-        )
-        contexto["pode_selecionar"] = autorizacao.can(
-            "selecionar_patriarcas_coleta"
-        )
-        contexto["pode_alterar_indicador"] = autorizacao.can(
-            "alterar_indicador_municipio_sem_edocs"
-        )
-        contexto["pode_alterar_indicadores_municipais"] = autorizacao.can(
+        contexto["pode_selecionar"] = self.pode_apresentar_acao("selecionar_patriarcas_coleta")
+        contexto["pode_alterar_indicador"] = self.pode_apresentar_acao("alterar_indicador_municipio_sem_edocs")
+        contexto["pode_alterar_indicadores_municipais"] = self.pode_apresentar_acao(
             "alterar_indicadores_municipais_edocs"
         )
         return contexto
@@ -554,6 +580,7 @@ class VisaoColetaPatriarcasEdocs(
         "list": "view_coletapatriarcasedocs",
         "retrieve": "view_coletapatriarcasedocs",
         "create": "solicitar_coleta_patriarcas_edocs",
+        "incluir_novos": "revisar_patriarcas_edocs",
     }
 
     def get_queryset(self):
@@ -576,6 +603,33 @@ class VisaoColetaPatriarcasEdocs(
             status=status.HTTP_201_CREATED,
         )
 
+    @extend_schema(
+        request=SerializadorInclusaoLotePatriarcas,
+        responses=SerializadorResultadoInclusaoLotePatriarcas,
+        auth=[{"publicacoesAuth": []}],
+        description=(
+            "Inclui todos os patriarcas novos pendentes desta coleta, mantendo "
+            "justificativa e auditoria individual. Não aplica outras divergências."
+        ),
+    )
+    @action(detail=True, methods=["post"], url_path="incluir-novos")
+    def incluir_novos(self, request, pk=None):
+        coleta = self.get_object()
+        entrada = SerializadorInclusaoLotePatriarcas(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        try:
+            divergencias = incluir_novos_patriarcas_coleta(
+                coleta.pk, ator=_ator_do_usuario(request.user), **entrada.validated_data,
+            )
+        except ErroDecisaoPatriarcaEdocs as exc:
+            raise ConflitoCatalogoEdocs(str(exc)) from exc
+        return Response(SerializadorResultadoInclusaoLotePatriarcas({
+            "coleta_id": coleta.pk,
+            "quantidade_incluidos": len(divergencias),
+            "patriarcas_ids": [item.patriarca_id for item in divergencias],
+            "divergencias_ids": [item.pk for item in divergencias],
+        }).data)
+
 
 @extend_schema(tags=["7 - Publicações Institucionais"])
 class VisaoDivergenciaPatriarcaEdocs(
@@ -591,6 +645,7 @@ class VisaoDivergenciaPatriarcaEdocs(
     filter_backends = [OrderingFilter]
     ordering_fields = ["criado_em", "situacao", "comparacao"]
     ordering = ["-criado_em", "-id"]
+    permissoes_apresentacao = ("revisar_patriarcas_edocs",)
     mapa_permissoes = {
         "list": "view_divergenciapatriarcaedocs",
         "retrieve": "view_divergenciapatriarcaedocs",
@@ -620,11 +675,7 @@ class VisaoDivergenciaPatriarcaEdocs(
 
     def get_serializer_context(self):
         contexto = super().get_serializer_context()
-        autorizacao = AuthorizationService(
-            self.request.user,
-            getattr(self.request, "application", None),
-        )
-        contexto["pode_revisar"] = autorizacao.can("revisar_patriarcas_edocs")
+        contexto["pode_revisar"] = self.pode_apresentar_acao("revisar_patriarcas_edocs")
         return contexto
 
     @extend_schema(
@@ -721,6 +772,7 @@ class VisaoColetaMensalEdocs(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSe
         "revisao",
     ]
     ordering = ["-criado_em"]
+    permissoes_apresentacao = ("solicitar_coleta_mensal_edocs",)
     mapa_permissoes = {
         "list": "view_coletamensaledocs",
         "retrieve": "view_coletamensaledocs",
@@ -730,13 +782,7 @@ class VisaoColetaMensalEdocs(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSe
 
     def get_serializer_context(self):
         contexto = super().get_serializer_context()
-        autorizacao = AuthorizationService(
-            self.request.user,
-            getattr(self.request, "application", None),
-        )
-        contexto["pode_solicitar"] = autorizacao.can(
-            "solicitar_coleta_mensal_edocs"
-        )
+        contexto["pode_solicitar"] = self.pode_apresentar_acao("solicitar_coleta_mensal_edocs")
         return contexto
 
     def get_queryset(self):
@@ -761,7 +807,12 @@ class VisaoColetaMensalEdocs(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSe
     @extend_schema(
         request=SerializadorSolicitacaoColetaMensalEdocs,
         responses={status.HTTP_202_ACCEPTED: SerializadorColetaMensalEdocs},
+        description=(
+            "202 confirma a revisão persistida localmente, não o recebimento pela fila. "
+            "Acompanhe o ID retornado; falha de despacho é registrada na auditoria."
+        ),
     )
+    @transaction.atomic
     def create(self, request, *args, **kwargs):
         entrada = SerializadorSolicitacaoColetaMensalEdocs(data=request.data)
         entrada.is_valid(raise_exception=True)
@@ -780,8 +831,13 @@ class VisaoColetaMensalEdocs(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSe
     @extend_schema(
         request=None,
         responses={status.HTTP_202_ACCEPTED: SerializadorColetaMensalEdocs},
+        description=(
+            "Registra o reencaminhamento da mesma revisão solicitada. "
+            "202 não confirma entrega ao broker nem início da execução."
+        ),
     )
     @action(detail=True, methods=["post"])
+    @transaction.atomic
     def reencaminhar(self, request, pk=None):
         coleta = self.get_object()
         try:
@@ -1117,6 +1173,7 @@ class VisaoPreferenciaExibicaoEflow(MixinPermissaoPorAcao, viewsets.ViewSet):
     """Consulta e altera apenas a preferência do usuário autenticado."""
 
     required_permission = None
+    permissoes_apresentacao = ("alterar_preferencia_exibicao_eflow",)
 
     def get_permissions(self):
         self.required_permission = (
@@ -1127,15 +1184,9 @@ class VisaoPreferenciaExibicaoEflow(MixinPermissaoPorAcao, viewsets.ViewSet):
         return [classe() for classe in self.permission_classes]
 
     def _contexto_serializador(self, request):
-        autorizacao = AuthorizationService(
-            request.user,
-            getattr(request, "application", None),
-        )
         return {
             "request": request,
-            "pode_alterar": autorizacao.can(
-                "alterar_preferencia_exibicao_eflow"
-            ),
+            "pode_alterar": self.pode_apresentar_acao("alterar_preferencia_exibicao_eflow"),
         }
 
     @extend_schema(
@@ -1189,7 +1240,7 @@ class VisaoEventoAuditoriaPreferenciaEflow(
 
     def get_queryset(self):
         return EventoAuditoriaPreferenciaEflow.objects.filter(
-            preferencia__usuario=self.request.user
+            preferencia__usuario_id=self.request.user.pk
         ).select_related("preferencia")
 
 
@@ -1256,26 +1307,35 @@ class VisaoConfiguracaoVisaoPublicacao(
             "atualizado_por_nome": ator.nome,
         }
 
+    @transaction.atomic
     def perform_create(self, serializer):
         objeto = serializer.save(**self._auditoria())
         objeto.selecoes_patriarcas.update(**self._auditoria())
 
+    @transaction.atomic
     def perform_update(self, serializer):
         objeto = serializer.instance
         if not objeto.ativa and "ativa" not in serializer.validated_data:
             raise ValidationError({"ativa": "A visão inativa não pode ser alterada."})
+        selecoes_anteriores = list(objeto.selecoes_patriarcas.values_list("pk", flat=True))
         auditoria = self._auditoria()
         auditoria.pop("criado_por_id")
         auditoria.pop("criado_por_nome")
         objeto = serializer.save(versao=objeto.versao + 1, **auditoria)
-        objeto.selecoes_patriarcas.update(**self._auditoria())
+        # Vínculos retidos preservam seu criador, inclusive em registros legados.
+        objeto.selecoes_patriarcas.exclude(pk__in=selecoes_anteriores).update(
+            **self._auditoria(),
+        )
+        objeto.selecoes_patriarcas.filter(pk__in=selecoes_anteriores).update(
+            atualizado_em=objeto.atualizado_em, **auditoria,
+        )
 
 
 @extend_schema(tags=["7 - Publicações Institucionais"])
 class VisaoPublicacao(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSet):
     """Cria candidatos e executa transições editoriais explícitas."""
 
-    queryset = Publicacao.objects.prefetch_related("secoes", "historico")
+    queryset = Publicacao.objects.prefetch_related("secoes", "historico", "versoes_substitutas")
     serializer_class = SerializadorPublicacao
     filter_backends = [SearchFilter, OrderingFilter]
     search_fields = ["titulo", "hash_conteudo"]
@@ -1301,6 +1361,15 @@ class VisaoPublicacao(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSet):
         "revogar": "revogar_publicacao",
     }
 
+    permissoes_apresentacao = (
+        "calcular_publicacao",
+        "change_publicacao",
+        "publicar_publicacao",
+        "substituir_publicacao",
+        "revogar_publicacao",
+        "visualizar_previa_publicacao",
+    )
+
     def get_queryset(self):
         consulta = super().get_queryset()
         ano = _parametro_inteiro(self.request, "ano_referencia")
@@ -1316,22 +1385,7 @@ class VisaoPublicacao(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSet):
 
     def get_serializer_context(self):
         contexto = super().get_serializer_context()
-        autorizacao = AuthorizationService(
-            self.request.user,
-            getattr(self.request, "application", None),
-        )
-        contexto["permissoes_acoes"] = {
-            codigo
-            for codigo in (
-                "calcular_publicacao",
-                "change_publicacao",
-                "publicar_publicacao",
-                "substituir_publicacao",
-                "revogar_publicacao",
-                "visualizar_previa_publicacao",
-            )
-            if autorizacao.can(codigo)
-        }
+        contexto["permissoes_acoes"] = self._obter_permissoes_apresentacao()
         return contexto
 
     @extend_schema(
@@ -1441,19 +1495,19 @@ class VisaoPublicacao(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSet):
         return entrada.validated_data
 
     @extend_schema(
-        request=SerializadorTransicaoPublicacao,
+        request=SerializadorSolicitacaoPublicacao,
         responses=SerializadorPublicacao,
     )
     @action(detail=True, methods=["post"])
     def publicar(self, request, pk=None):
-        dados = self._transicao(request)
+        entrada = SerializadorSolicitacaoPublicacao(data=request.data)
+        entrada.is_valid(raise_exception=True)
+        dados = entrada.validated_data
         try:
             publicacao = publicar_publicacao(
                 self.get_object(),
                 justificativa=dados["justificativa"],
-                versao_registro=dados.get(
-                    "versao_registro", self.get_object().versao_registro
-                ),
+                versao_registro=dados["versao_registro"],
                 ator=_ator_publicacao_do_usuario(request.user),
             )
         except ErroPublicacao as exc:

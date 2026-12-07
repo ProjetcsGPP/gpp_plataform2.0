@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from django.db import transaction
 from django.db.models import Count
 from django.http import HttpResponse
 from django.utils.dateparse import parse_date
@@ -165,17 +166,21 @@ class ConjuntoLotacaoViewSet(
         )
         serializer.is_valid(raise_exception=True)
         actor = self._actor(request)
-        instance = serializer.save(
-            created_by_id=actor.user_id,
-            created_by_name=actor.user_name,
-            updated_by_id=actor.user_id,
-            updated_by_name=actor.user_name,
-        )
-        if instance.strstatusimportacao == StatusImportacaoLocal.REJEITADA:
-            report = dict(instance.relatorio_validacao.jsonresumo)
-            report["idimportacaoplanilha"] = instance.pk
-            raise SpreadsheetImportValidationError(report)
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
+        with transaction.atomic():
+            instance = serializer.save(
+                created_by_id=actor.user_id,
+                created_by_name=actor.user_name,
+                updated_by_id=actor.user_id,
+                updated_by_name=actor.user_name,
+            )
+            if instance.strstatusimportacao != StatusImportacaoLocal.REJEITADA:
+                # Falha ao compor a resposta ainda desfaz arquivo e eventos.
+                return Response(serializer.data, status=status.HTTP_201_CREATED)
+            resultado = dict(instance.relatorio_validacao.jsonresumo)
+            resultado["idimportacaoplanilha"] = instance.pk
+        # Rejeição funcional preserva arquivo/diagnóstico e histórico confirmados;
+        # lançar dentro do atomic apagaria justamente essa evidência.
+        raise SpreadsheetImportValidationError(resultado)
 
     def _execute_transition(self, request, transition):
         request_serializer = AcaoConjuntoLotacaoSerializer(data=request.data)

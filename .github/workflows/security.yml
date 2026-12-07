@@ -17,8 +17,16 @@ jobs:
     name: Security Scan
     runs-on: ubuntu-latest
 
+    # Gitleaks publica comentários no PR. Não conceder escrita ao job de testes.
+    permissions:
+      contents: read
+      pull-requests: write
+      security-events: write
+
     if: github.event.pull_request.head.repo.full_name == github.repository
     strategy:
+      # Uma falha não deve cancelar os outros scanners e ocultar seu resultado.
+      fail-fast: false
       matrix:
         tool: [codeql, gitleaks, trivy]
 
@@ -40,7 +48,6 @@ jobs:
       - name: Analyze
         if: matrix.tool == 'codeql'
         uses: github/codeql-action/analyze@v3
-        continue-on-error: true
 
       - name: Run Gitleaks
         if: matrix.tool == 'gitleaks'
@@ -55,6 +62,7 @@ jobs:
           scan-type: fs
           severity: CRITICAL,HIGH
           ignore-unfixed: true
+          exit-code: "1"
 
   # 🧪 TESTES + QUALIDADE
   tests:
@@ -88,6 +96,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        # Os ensaios A/B precisam de dois commits sem trocar a branch nem fazer deploy.
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v5
         with:
@@ -102,14 +113,26 @@ jobs:
 
       - name: Install deps
         run: |
+          python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install -r requirements-dev.txt
-          pip install pylint flake8 radon
+          pip install pylint flake8 radon pip-audit
 
-      - name: Install system quality tools
+      - name: Audit Python dependencies
+        run: python -m pip_audit --progress-spinner=off
+
+      - name: Install system quality and integration tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y postgresql-client shellcheck
+          sudo apt-get install -y postgresql-client shellcheck redis-server
+
+      - name: Prepare disposable TLS proxy image
+        # Os ensaios usam somente contêineres temporários; não iniciar proxy fixo.
+        run: |
+          docker pull nginx:stable-alpine
+          docker image inspect nginx:stable-alpine --format '{{.Id}}'
+          redis-server --version
+          openssl version
 
       - name: Wait for Postgres
         run: |

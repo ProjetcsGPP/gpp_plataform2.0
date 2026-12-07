@@ -5,7 +5,33 @@ Uso obrigatório em todas as ViewSets que retornam recursos de usuário.
 
 import logging
 
+from django.db import transaction
+
 security_logger = logging.getLogger("gpp.security")
+
+
+class MutacaoAtomicaMixin:
+    """Opt-in: CRUD e composição da resposta compartilham a transação local.
+
+    Posicionar antes dos mixins CRUD do DRF. A autorização de ``initial``
+    continua fora desta transação; PATCH delega para ``update`` no DRF.
+    Não usar em fluxos que preservem evidência e depois lancem rejeição
+    funcional: esses precisam delimitar o commit explicitamente no domínio.
+    Usa o alias default do processo, sem coordenar múltiplos bancos.
+    Não abrange renderização posterior, entrega HTTP ou efeitos externos.
+    """
+
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        return super().create(request, *args, **kwargs)
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
 
 
 class SecureQuerysetMixin:

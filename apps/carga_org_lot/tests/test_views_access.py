@@ -224,7 +224,8 @@ class TestPatriarca:
 
         delete_response = client_gestor_carga_lot.delete(f"{PATRIARCAS_URL}{pk}/")
         assert delete_response.status_code == 204
-        assert not Patriarca.objects.filter(pk=pk).exists()
+        assert Patriarca.objects.get(pk=pk).excluido_em is not None
+        assert client_gestor_carga_lot.get(f"{PATRIARCAS_URL}{pk}/").status_code == 404
 
     def test_rejeita_sigla_duplicada_sem_diferenciar_caixa(
         self, client_gestor_carga_lot, status_novo, patriarca

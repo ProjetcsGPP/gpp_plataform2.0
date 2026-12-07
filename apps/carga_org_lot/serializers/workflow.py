@@ -1,8 +1,10 @@
 """Serializers do processo de carga inicial e do patriarca."""
 
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
+from rest_framework.exceptions import NotFound
 
 from common.serializers import AuditableModelSerializer
 
@@ -12,7 +14,9 @@ from ..models import (
     ProcessoCargaInicial,
     StatusProgresso,
 )
-from ..services.workflow import AuditActor, get_or_create_active_process
+from ..services.workflow import (
+    AuditActor, get_or_create_active_process, registrar_alteracao_patriarca, retrato_cadastro_patriarca,
+)
 from .catalogs import StatusProgressoSerializer
 
 
@@ -85,6 +89,7 @@ class PatriarcaSerializer(AuditableModelSerializer):
             "strnome",
             "datcriacao",
             "datalteracao",
+            "excluido_em",
             "idstatusprogresso_id",
             "status",
             "organograma_download_url",
@@ -94,6 +99,7 @@ class PatriarcaSerializer(AuditableModelSerializer):
             "idpatriarca",
             "datcriacao",
             "datalteracao",
+            "excluido_em",
             "status",
             "organograma_download_url",
             "processo_ativo",
@@ -131,6 +137,7 @@ class PatriarcaSerializer(AuditableModelSerializer):
             raise serializers.ValidationError("O nome do patriarca é obrigatório.")
         return nome
 
+    @transaction.atomic
     def create(self, validated_data):
         if "idstatusprogresso" not in validated_data:
             validated_data["idstatusprogresso"] = StatusProgresso.objects.get(pk=1)
@@ -140,6 +147,34 @@ class PatriarcaSerializer(AuditableModelSerializer):
         get_or_create_active_process(instance, actor)
         return instance
 
+    @transaction.atomic
     def update(self, instance, validated_data):
+        # Um formulário validado antes do DELETE não pode reativar o cadastro
+        # ao salvar uma instância antiga cujo excluido_em ainda esteja nulo.
+        try:
+            instance = Patriarca.objects.select_for_update().get(pk=instance.pk, excluido_em__isnull=True)
+        except Patriarca.DoesNotExist as exc:
+            raise NotFound("O Patriarca não está mais disponível para edição.") from exc
+        antes = retrato_cadastro_patriarca(instance)
         validated_data["datalteracao"] = timezone.now()
-        return super().update(instance, validated_data)
+        try:
+            # Savepoint permite reconhecer a corrida de UUID sem consultar
+            # uma transação abortada nem esconder falhas SQL não relacionadas.
+            with transaction.atomic():
+                atualizado = super().update(instance, validated_data)
+        except IntegrityError as exc:
+            identificador = validated_data.get("idexternopatriarca")
+            if (
+                getattr(exc.__cause__, "sqlstate", None) == "23505"
+                and identificador is not None
+                and Patriarca.objects.exclude(pk=instance.pk).filter(idexternopatriarca=identificador).exists()
+            ):
+                raise serializers.ValidationError({
+                    "idexternopatriarca": "Já existe um Patriarca com este identificador externo.",
+                }) from exc
+            raise
+        registrar_alteracao_patriarca(
+            atualizado, antes=antes,
+            ator=AuditActor(validated_data.get("updated_by_id"), validated_data.get("updated_by_name", "")),
+        )
+        return atualizado

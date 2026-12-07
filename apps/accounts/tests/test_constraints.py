@@ -80,7 +80,7 @@ class TestModelStrMethods:
     def test_str_accounts_session(self, gestor_pngi):
         """
         models.py linhas 383–386: AccountsSession.__str__ deve retornar
-        string contendo user_id, session_key e app_context.
+        string contendo ID interno, user_id e contexto, sem a chave.
         """
         from datetime import timedelta
 
@@ -97,7 +97,7 @@ class TestModelStrMethods:
         resultado = str(session)
         assert isinstance(resultado, str)
         assert len(resultado) > 0
-        # __str__ = f"{self.user_id} - {self.session_key} - {self.app_context}"
         assert str(gestor_pngi.pk) in resultado
-        assert "test_session_key_str_123" in resultado
+        assert "test_session_key_str_123" not in resultado
+        assert f"Sessão {session.pk}" in resultado
         assert "ACOES_PNGI" in resultado

@@ -168,7 +168,11 @@ def alterar_situacao_municipio_edocs(
         )
     if vigencia:
         vigencia.ano_fim, vigencia.mes_fim = _competencia_anterior(*inicio)
-        vigencia.save(update_fields=("ano_fim", "mes_fim", "atualizado_em"))
+        for campo, valor in _atualizacao(ator).items():
+            setattr(vigencia, campo, valor)
+        vigencia.save(update_fields=(
+            "ano_fim", "mes_fim", "atualizado_em", "atualizado_por_id", "atualizado_por_nome",
+        ))
     VigenciaSituacaoMunicipioEdocs.objects.create(
         municipio=municipio,
         situacao=situacao,

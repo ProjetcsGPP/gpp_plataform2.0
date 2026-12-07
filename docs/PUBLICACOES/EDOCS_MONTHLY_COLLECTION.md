@@ -258,6 +258,46 @@ Não existe estado `AGENDADA`: a fila é detalhe interno. Uma solicitação que 
 chegou a iniciar pode ser reencaminhada pela ação HTTP da própria coleta e é
 recuperada periodicamente pelo Celery Beat após a retomada da infraestrutura.
 
+Solicitação e reencaminhamento gravam estado/autoria e evento na mesma transação;
+a tarefa só é enviada após commit. Falha de auditoria anterior ao commit desfaz
+a operação e não envia tarefa. Reencaminhar mantém a revisão e o criador original,
+registrando o novo ator, e somente é permitido no estado `SOLICITADA` (`409`
+nos demais estados e `404` para UUID inexistente após autorização).
+
+**Despacho pós-commit (03/12/2026):** `202` confirma a revisão ou o
+reencaminhamento persistido localmente, não o recebimento pelo broker nem o
+início do worker. A resposta é serializada antes de concluir a transação e
+registrar seus efeitos externos: falha nessa montagem desfaz a operação e
+descarta os callbacks. Se o publicador falhar depois do commit, a API mantém
+o ID/revisão e tenta registrar o evento de auditoria `DESPACHO_PENDENTE`.
+Esse é um **tipo de evento**, não um quinto estado da coleta nem conclusão
+com erro. Uma exceção pode ser confirmação perdida; não criar outra revisão
+por esse motivo nem repetir automaticamente o POST.
+
+O evento usa ator de sistema e metadados mínimos `versao`/`origem` (`API` ou
+`MONITOR`), sem exceção, traceback ou URL do broker. Não altera a coleta,
+inclusive se um worker já a iniciou/concluiu. Falha SQL nessa auditoria é
+isolada e produz log redigido de contingência, sem falsear o aceite local.
+Se ambos os destinos falharem, a evidência do despacho pode faltar; o registro
+já aceito não é apagado. As políticas internas de retry do Celery não mudaram.
+
+O monitor continua nas demais revisões. `reencaminhadas` contabiliza intenções
+locais gravadas, **não** entregas confirmadas ao broker. Uma nova varredura
+respeita o limite de antiguidade existente e usa o mesmo UUID/revisão. Não é
+outbox ou garantia de entrega exatamente uma vez: queda entre commit/callback
+ainda depende do monitor, broker e worker. IAM e bloqueio de sessão PostgreSQL
+continuam obrigatórios no worker; não se reinicia `EXECUTANDO/SUCESSO/ERRO`.
+
+O enum de auditoria é registrado na migração de metadados `0017`; não se mudou
+campo/constraint de situação nem se retificaram fontes/publicações anteriores.
+Sua inclusão no código não autoriza aplicação no banco principal ou cutover.
+
+Na conclusão, falha de auditoria desfaz resultados derivados e implantação
+observada dessa tentativa. Fontes brutas já recebidas permanecem preservadas;
+o evento de erro é registrado separadamente. Essas garantias locais não tornam
+o banco e o broker uma transação distribuída nem comprovam entrega exatamente
+uma vez. O procedimento de recuperação continua sendo o descrito acima.
+
 O comando abaixo continua gerando arquivos para a demanda operacional
 específica. Ele não cria publicação e não substitui a coleta persistente:
 

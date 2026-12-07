@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from rest_framework import viewsets
 
-from common.mixins import AuditableMixin
+from common.mixins import AuditableMixin, MutacaoAtomicaMixin
 from common.schema import tag_all_actions
 
 from ..models import DetalheStatusCarga, TokenEnvioCarga
 from ..serializers import DetalheStatusCargaSerializer, TokenEnvioCargaSerializer
+from .auditoria import AuditoriaManutencaoMixin
 from .base import (
     DeterministicOrderingFilter,
     PermissionedViewSetMixin,
@@ -18,6 +19,8 @@ from .base import (
 
 @tag_all_actions("4 - Carga Org/Lot")
 class CargaOrgLotViewSet(
+    MutacaoAtomicaMixin,
+    AuditoriaManutencaoMixin,
     PermissionedViewSetMixin,
     AuditableMixin,
     viewsets.ModelViewSet,
@@ -42,6 +45,8 @@ class CargaOrgLotViewSet(
 
 @tag_all_actions("4 - Carga Org/Lot")
 class HistoricoCargaViewSet(
+    MutacaoAtomicaMixin,
+    AuditoriaManutencaoMixin,
     PermissionedViewSetMixin,
     ProtectedDestroyMixin,
     AuditableMixin,

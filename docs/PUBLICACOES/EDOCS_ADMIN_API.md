@@ -12,6 +12,11 @@ A API usa a sessão compartilhada da plataforma no cookie
 
 | Operação | Permissão técnica |
 |---|---|
+| Listar/consultar municípios | `view_municipioedocs` |
+| Cadastrar município | `add_municipioedocs` |
+| Corrigir nome/código municipal | `change_municipioedocs` |
+| Alterar situação municipal | `alterar_situacao_municipio_edocs` |
+| Consultar auditoria municipal | `view_eventoauditoriamunicipioedocs` |
 | Listar/consultar patriarcas | `view_patriarcaedocs` |
 | Alterar seleção de coleta | `selecionar_patriarcas_coleta` |
 | Alterar indicador de município implantado sem uso do E-Docs | `alterar_indicador_municipio_sem_edocs` |
@@ -20,6 +25,7 @@ A API usa a sessão compartilhada da plataforma no cookie
 | Solicitar coleta | `solicitar_coleta_patriarcas_edocs` |
 | Listar/consultar divergências | `view_divergenciapatriarcaedocs` |
 | Decidir divergência | `revisar_patriarcas_edocs` |
+| Incluir novos patriarcas em lote | `revisar_patriarcas_edocs` |
 | Listar/consultar auditoria | `view_eventoauditoriapatriarcaedocs` |
 | Listar/consultar coletas mensais | `view_coletamensaledocs` |
 | Solicitar coleta mensal | `solicitar_coleta_mensal_edocs` |
@@ -45,6 +51,7 @@ da plataforma. Nenhum endpoint verifica o nome de uma role.
 | `GET /coletas/` | Lista execuções de consulta ao catálogo remoto. |
 | `GET /coletas/{uuid}/` | Consulta uma execução. |
 | `POST /coletas/` | Consulta o E-Docs e persiste comparação, divergências e auditoria. |
+| `POST /coletas/{uuid}/incluir-novos/` | Inclui, por decisão explícita, todos os patriarcas novos pendentes dessa coleta. |
 | `GET /divergencias/` | Lista divergências detectadas. |
 | `GET /divergencias/{id}/` | Consulta evidências e decisões permitidas. |
 | `POST /divergencias/{id}/decidir/` | Aplica decisão explícita ao catálogo definitivo. |
@@ -105,6 +112,19 @@ associação ao mapa continuará pendente até a correção do código.
 
 Os campos municipais ainda expostos em `/patriarcas/` são compatibilidade
 legada. O cadastro acima é a fonte canônica para novos registros e para o mapa.
+
+`acoes_disponiveis` distingue os direitos: `corrigir_cadastro` exige
+`change_municipioedocs`; `alterar_situacao` exige
+`alterar_situacao_municipio_edocs` e continua oculta quando existe implantação
+observada. Negar uma dessas permissões não concede nem impede a outra. A
+autorização efetiva continua no endpoint, não na lista de ações da tela.
+
+Inclusão, correção e mudança de situação mantêm cadastro, vigências e auditoria
+na mesma transação. Ao encerrar a vigência anterior, sua autoria de atualização
+recebe o ator da alteração; a autoria de criação é preservada. O mesmo vale no
+encerramento pela primeira atividade positiva da API. Falha de auditoria
+desfaz inclusive encerramento/abertura de vigência e evidência de implantação.
+Isso não retifica registros históricos nem altera competências já publicadas.
 
 ### 2.2 Localidades oficiais do IBGE
 
@@ -221,6 +241,78 @@ caso `situacao`, `codigo_erro` e `mensagem_erro` descrevem o resultado seguro.
 
 A coleta nunca altera automaticamente o catálogo definitivo.
 
+Início e auditoria são atômicos, sem manter a transação aberta na chamada
+externa. Se a comparação for desfeita, o registro de falha recarrega o estado
+do banco: contagens/hash e observações da transação anulada não são salvos.
+Estado de falha e evento também são atômicos. Se a própria auditoria continuar
+indisponível, pode haver erro de servidor e um início `EM_EXECUCAO` preservado;
+isso não comprova sucesso nem autoriza retry automático.
+
+### Inclusão em lote dos patriarcas novos
+
+Para evitar decisões uma a uma na implantação, enviar:
+
+```http
+POST /api/pub-institucional/coletas/{uuid}/incluir-novos/
+Content-Type: application/json
+```
+
+```json
+{
+  "justificativa": "Patriarcas conferidos e aprovados pelo gestor.",
+  "coletar_detalhes": false
+}
+```
+
+Permissão técnica: **`revisar_patriarcas_edocs`**, a mesma da decisão individual.
+Não exige novo perfil, capability ou seed. A chamada não consulta novamente
+a API externa: usa as evidências já validadas da coleta concluída escolhida.
+
+- `justificativa` é obrigatória, não pode conter somente espaços e corresponde
+  ao comentário da decisão. O texto é preservado **em cada divergência e evento**.
+- `coletar_detalhes` é opcional: omitido ou nulo equivale a `false` para novas
+  inclusões. O lote não obriga selecionar todos para futuras coletas.
+- UUID E-Docs, nome, sigla e tipo/descrição do agente são mantidos conforme a
+  observação validada, sem dispensar campos obrigatórios nem criar IDs fictícios.
+  Código IBGE continua opcional no patriarca e é mantido pelo fluxo próprio;
+  a inclusão não transforma todo patriarca em município nem preenche IBGE por palpite.
+- Somente `NOVO/PENDENTE` da coleta informada entra no lote. Alterações,
+  ausências e decisões anteriores `MANTER` não são aplicadas ou sobrescritas.
+- A operação reutiliza a decisão individual `ADICIONAR`: ator IAM, justificativa,
+  obsolescência, evento `CATALOGO_INCLUIDO` e aviso WebSocket por item.
+- **Tudo ou nada:** conflito/falha em qualquer item desfaz todas as inclusões,
+  decisões e eventos dessa tentativa. Avisos e log resumido do lote só saem
+  após commit. Justificativa não é copiada para o log operacional.
+
+Resposta `200` (IDs abaixo são ilustrativos):
+
+```json
+{
+  "coleta_id": "00000000-0000-0000-0000-000000000001",
+  "quantidade_incluidos": 2,
+  "patriarcas_ids": [10, 11],
+  "divergencias_ids": [20, 21]
+}
+```
+
+`400`: entrada inválida/justificativa ausente; `404`: coleta inexistente após
+autorização; `409 conflito_catalogo_edocs`: coleta não concluída, nenhum novo
+pendente ou divergência obsoleta/conflitante. Repetir um lote já concluído sem
+novos pendentes retorna `409`, sem duplicar cadastros ou auditoria.
+`401/403/503` do IAM seguem o contrato compartilhado, sem execução do lote.
+
+O frontend pode oferecer a ação para uma coleta escolhida quando existir
+`NOVO/PENDENTE` com ação individual `decidir`, além da permissão técnica.
+Antes de enviar, apresentar quantidade/nomes e solicitar a justificativa.
+Após `200`, revalidar patriarcas, divergências e auditoria; após `409`, atualizar
+a lista e exibir o conflito, sem repetir automaticamente. A seleção não depende
+da página visível: o backend processa todos os elegíveis **da coleta escolhida**.
+As contagens da coleta são a fotografia da comparação original, não um contador
+atual de decisões pendentes. Para habilitar a ação, consultar divergências com
+`coleta_id`, `comparacao=NOVO` e `situacao=PENDENTE`, não apenas
+`quantidade_pendentes` da coleta.
+Não há alteração no frontend neste incremento.
+
 ### Solicitação de coleta mensal
 
 ```json
@@ -234,6 +326,25 @@ A resposta `202` representa uma revisão `SOLICITADA`. O worker consulta EDOC-05
 compara o catálogo sem aplicá-lo automaticamente e executa EDOC-01 a EDOC-04
 para a seleção congelada no instante da solicitação. As situações possíveis
 são `SOLICITADA`, `EXECUTANDO`, `SUCESSO` e `ERRO`.
+
+`202` confirma **aceite local**, não entrega ao broker. O mesmo vale em
+`POST /coletas-mensais-edocs/{uuid}/reencaminhar/`. Falha capturada no despacho
+após commit mantém a resposta com o ID/revisão existente e gera tentativa de
+auditoria `DESPACHO_PENDENTE`. Não repetir o POST de criação para compensá-la.
+Erro anterior ao commit, inclusive na serialização da resposta, desfaz os
+efeitos locais e não despacha. Não é transação distribuída ou confirmação de
+que o processamento terminou.
+
+O novo tipo de evento está em
+`GET /auditoria-coletas-mensais-edocs/?coleta_id={uuid}` e possui mensagem
+segura e `metadados: {"versao": 1, "origem": "API"}` (ou `MONITOR`). O ator é
+o sistema de despacho, sem substituir o criador da coleta. A interface deve
+apresentá-lo como aviso de transporte, **sem** transformar a situação em
+`ERRO`, limpar sessão ou reiniciar revisão já concluída. Se uma confirmação
+se perdeu após o broker aceitar, o worker pode ter avançado; revalidar o estado
+HTTP atual. O evento não modifica esse estado nem dispara mudança de situação
+por WebSocket. Falha da própria auditoria produz log redigido de contingência;
+não há garantia de evidência salva se banco e log estiverem indisponíveis.
 
 Uma nova solicitação da mesma competência cria a revisão seguinte e nunca
 sobrescreve resultados ou fontes anteriores. Duas revisões ativas da mesma
@@ -284,9 +395,27 @@ início há pelo menos 120 segundos. Esses intervalos são configuráveis por
 `GPP_EDOCS_RECOVERY_INTERVAL_SECONDS` e
 `GPP_EDOCS_REQUEST_STALE_SECONDS`.
 
+Se o despacho não for confirmado, o monitor não aborta as demais revisões.
+O contador `reencaminhadas` representa intenções locais aceitas, não recebimento
+pelo broker; o próximo ciclo respeita os mesmos intervalos e o mesmo UUID.
+
 Mensagens duplicadas são idempotentes: o worker somente inicia a coleta se o
 estado persistido ainda for `SOLICITADA`. Um registro `EXECUTANDO`, `SUCESSO`
 ou `ERRO` não é reiniciado pela mesma mensagem.
+
+Uma execução mensal mantém bloqueio de sessão PostgreSQL até terminar. A
+recuperação de execuções interrompidas é opt-in por
+`GPP_EDOCS_ORPHAN_RECOVERY_ENABLED=true` e exige que **todos** os workers
+Publicações já executem esta versão; durante atualização mista, mantenha a
+flag desligada. Com a flag ativa, o monitor considera candidatas revisões
+`EXECUTANDO` iniciadas há pelo menos
+`GPP_EDOCS_EXECUTION_STALE_SECONDS` (padrão: 3600). Se o bloqueio ainda estiver
+com um worker, não altera o registro. Sem worker, encerra a revisão como `ERRO`,
+com `codigo_erro: ExecucaoInterrompida`, evento de auditoria e notificação,
+preservando as fontes recebidas. Não repete chamadas E-Docs nem altera revisões
+publicadas. O gestor pode então solicitar uma nova revisão da mesma competência.
+O retorno do monitor inclui `orfas_encontradas` e `orfas_encerradas` somente
+quando a recuperação opt-in estiver ativa.
 
 ### Decisão de divergência
 
@@ -313,6 +442,21 @@ existência de divergência mais recente retorna `409` com código estável
 Patriarcas e divergências retornam `acoes_disponiveis`. Divergências também
 retornam `decisoes_permitidas`. Esses campos consideram estado e permissão e
 devem orientar os controles apresentados pelo frontend.
+
+Nos cadastros de Municípios/Patriarcas, decisões de divergência e solicitação/
+reencaminhamento mensal, as permissões auxiliares de apresentação são resolvidas
+após a guarda e **antes** do handler gravar ou registrar o envio Celery. O
+workflow editorial usa a mesma composição local. `401`/`503` nessa etapa não
+deixam dados, eventos de sucesso ou novos callbacks. Negação da própria ação
+retorna `403` e interrompe; negar apenas outra ação a retira da apresentação,
+sem exigir direitos extras. As decisões são reaproveitadas somente na mesma
+requisição, nunca como cache de sessão ou substituto da guarda. A API pública
+não usa essa composição nem passa a consultar IAM.
+
+As [evidências E5](../SHARED/BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md)
+detalham autoria, conflitos, rollback, notificações e concorrência. Uma resposta
+perdida após commit continua sendo situação distinta: não repetir mutações
+automaticamente nem interpretar qualquer erro de rede como rollback.
 
 O WebSocket `/ws/pub-institucional/edocs/` anuncia solicitação, conclusão,
 falha e decisões, inclusive para a coleta mensal.

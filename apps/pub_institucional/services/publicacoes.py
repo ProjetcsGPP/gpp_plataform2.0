@@ -505,6 +505,12 @@ def adicionar_secao(
             "PUBLICACAO_NAO_EDITAVEL",
             "Somente publicações em rascunho aceitam novas seções.",
         )
+    # O lock do agregado serializa inclusões concorrentes na mesma ordem.
+    if publicacao.secoes.filter(ordem=ordem).exists():
+        raise ErroPublicacao(
+            "ORDEM_SECAO_OCUPADA",
+            "Já existe uma seção nesta ordem na publicação.",
+        )
     if not configuracao.ativa:
         raise ErroPublicacao("VISAO_INATIVA", "A visão selecionada está inativa.")
     if configuracao.fonte == FonteVisaoPublicacao.EDOCS:
@@ -576,6 +582,20 @@ def adicionar_secao(
     for campo, valor in _atualizacao(ator).items():
         setattr(publicacao, campo, valor)
     publicacao.save()
+    _evento(
+        publicacao,
+        ator,
+        TipoEventoPublicacao.ALTERADA,
+        SituacaoPublicacao.RASCUNHO,
+        SituacaoPublicacao.RASCUNHO,
+        metadados={
+            "secao_adicionada_id": str(secao.pk),
+            "configuracao_visao_id": str(configuracao.pk),
+            "fonte": secao.fonte,
+            "coleta_id": str(secao.coleta_edocs_id or secao.coleta_eflow_id),
+            "ordem": secao.ordem,
+        },
+    )
     return secao
 
 
@@ -1070,7 +1090,13 @@ def publicar_publicacao(publicacao, *, justificativa: str, ator, versao_registro
                 "A versão anterior não está mais publicada.",
             )
         anterior_publicada.situacao = SituacaoPublicacao.SUBSTITUIDA
-        anterior_publicada.save(update_fields=("situacao", "atualizado_em"))
+        anterior_publicada.versao_registro += 1
+        for campo, valor in _atualizacao(ator).items():
+            setattr(anterior_publicada, campo, valor)
+        anterior_publicada.save(update_fields=(
+            "situacao", "versao_registro", "atualizado_em",
+            "atualizado_por_id", "atualizado_por_nome",
+        ))
         _evento(
             anterior_publicada,
             ator,
@@ -1099,6 +1125,13 @@ def iniciar_substituicao(publicacao, *, ator):
         raise ErroPublicacao(
             "PUBLICACAO_NAO_SUBSTITUIVEL",
             "Somente uma publicação vigente pode iniciar substituição.",
+        )
+    # Repetição (inclusive concorrente) não deve escapar como UniqueViolation.
+    # A versão anterior permanece vigente até a publicação da substituta.
+    if anterior.versoes_substitutas.exists():
+        raise ErroPublicacao(
+            "SUBSTITUICAO_JA_INICIADA",
+            "Já existe uma versão substituta para esta publicação.",
         )
     nova = Publicacao.objects.create(
         serie_id=anterior.serie_id,

@@ -10,7 +10,42 @@ from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 
+from common.health import prontidao_monolito
+
+from apps.accounts.views_internas import (
+    DecisaoAcoesIAMInternaView,
+    DecisaoAtividadeIAMInternaView,
+    DecisaoAtividadePublicacoesIAMInternaView,
+    DecisaoIAMInternaView,
+    DecisaoPublicacoesIAMInternaView,
+)
+
 urlpatterns = [
+    path(
+        "interno/iam/v1/decisoes-acoes/",
+        DecisaoAcoesIAMInternaView.as_view(),
+        name="iam-decisao-acoes-interna-v1",
+    ),
+    path(
+        "interno/iam/v1/decisoes-atividade-publicacoes/",
+        DecisaoAtividadePublicacoesIAMInternaView.as_view(),
+        name="iam-decisao-atividade-publicacoes-interna-v1",
+    ),
+    path(
+        "interno/iam/v1/decisoes-publicacoes/",
+        DecisaoPublicacoesIAMInternaView.as_view(),
+        name="iam-decisao-publicacoes-interna-v1",
+    ),
+    path(
+        "interno/iam/v1/decisoes-atividade/",
+        DecisaoAtividadeIAMInternaView.as_view(),
+        name="iam-decisao-atividade-interna-v1",
+    ),
+    path(
+        "interno/iam/v1/decisoes/",
+        DecisaoIAMInternaView.as_view(),
+        name="iam-decisao-interna-v1",
+    ),
     # Admin
     path("admin/", admin.site.urls),
     # ── Apps ──────────────────────────────────────────────────────────────
@@ -35,6 +70,7 @@ urlpatterns = [
     path("api/", include("apps.core.urls", namespace="core")),
     # ── Health check ─────────────────────────────────────────────────────
     path("api/health/", include("common.urls")),
+    path("api/ready/", prontidao_monolito, name="prontidao-monolito"),
 ]
 
 # ── Debug Toolbar (apenas em desenvolvimento) ───────────────────────────────

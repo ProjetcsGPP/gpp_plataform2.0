@@ -258,6 +258,11 @@ def homologate_lotation_set(
     actor: AuditActor,
 ) -> ConjuntoLotacao:
     conjunto = ConjuntoLotacao.objects.select_for_update().get(pk=conjunto.pk)
+    # Recalcular a preparação não pode reabrir uma homologação já confirmada.
+    if conjunto.strsituacao in IMPORT_CLOSED_SET_STATUSES:
+        raise serializers.ValidationError(
+            "O conjunto ainda não está pronto para homologação."
+        )
     sync_lotation_set(conjunto, actor=actor)
     conjunto.refresh_from_db()
     if conjunto.strsituacao != SituacaoConjuntoLotacao.PRONTO_PARA_HOMOLOGACAO:

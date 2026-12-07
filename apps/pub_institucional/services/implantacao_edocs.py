@@ -64,8 +64,12 @@ def _sincronizar_cadastro_municipal(implantacao, resultado, *, ator):
             )
         else:
             vigencia.ano_fim, vigencia.mes_fim = inicio_manual
+        vigencia.atualizado_por_id = ator.usuario_id
+        vigencia.atualizado_por_nome = ator.nome
         vigencia.save(
-            update_fields=("ano_fim", "mes_fim", "atualizado_em")
+            update_fields=(
+                "ano_fim", "mes_fim", "atualizado_em", "atualizado_por_id", "atualizado_por_nome",
+            )
         )
     municipio.versao += int(not criado)
     municipio.atualizado_por_id = ator.usuario_id

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from rest_framework import serializers, viewsets
 
-from common.mixins import AuditableMixin
+from common.mixins import AuditableMixin, MutacaoAtomicaMixin
 from common.schema import tag_all_actions
 
 from ..models import (
@@ -19,6 +19,7 @@ from ..serializers import (
     OcorrenciaCargoImportacaoSerializer,
     VariacaoCargoGlobalSerializer,
 )
+from .auditoria import AuditoriaManutencaoMixin
 from .base import (
     DeterministicOrderingFilter,
     PermissionedViewSetMixin,
@@ -39,6 +40,8 @@ class CargoCatalogPermissionMixin:
 
 @tag_all_actions("4 - Carga Org/Lot")
 class CargoReferenciaGlobalViewSet(
+    MutacaoAtomicaMixin,
+    AuditoriaManutencaoMixin,
     CargoCatalogPermissionMixin,
     PermissionedViewSetMixin,
     ProtectedDestroyMixin,
@@ -70,6 +73,8 @@ class CargoReferenciaGlobalViewSet(
 
 @tag_all_actions("4 - Carga Org/Lot")
 class VariacaoCargoGlobalViewSet(
+    MutacaoAtomicaMixin,
+    AuditoriaManutencaoMixin,
     CargoCatalogPermissionMixin,
     PermissionedViewSetMixin,
     ProtectedDestroyMixin,
@@ -147,6 +152,8 @@ class OcorrenciaCargoImportacaoViewSet(
 
 @tag_all_actions("4 - Carga Org/Lot")
 class MapeamentoCargoPatriarcaViewSet(
+    MutacaoAtomicaMixin,
+    AuditoriaManutencaoMixin,
     CargoCatalogPermissionMixin,
     PermissionedViewSetMixin,
     ProtectedDestroyMixin,

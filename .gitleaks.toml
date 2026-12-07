@@ -1,5 +1,9 @@
 title = "Gitleaks config for GPP Platform"
 
+[extend]
+# As exclusões abaixo complementam, não substituem, as regras do scanner.
+useDefault = true
+
 [allowlist]
 description = "Ignore common false positives in Django project"
 

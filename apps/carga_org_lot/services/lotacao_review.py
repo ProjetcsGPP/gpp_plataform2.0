@@ -223,7 +223,7 @@ def _close_cases_for_discarded_items(case, actor, justification):
         )
 
 
-def _update_item_states(importacao):
+def _update_item_states(importacao, *, ator):
     items = importacao.itens_lotacao_importados.all()
     for item in items:
         if item.strsituacao == StatusItemLotacaoImportado.DESCARTADO:
@@ -239,7 +239,9 @@ def _update_item_states(importacao):
             status = StatusItemLotacaoImportado.CORRIGIDO
         if item.strsituacao != status:
             item.strsituacao = status
-            item.save(update_fields=["strsituacao", "updated_at"])
+            item.updated_by_id = ator.user_id
+            item.updated_by_name = ator.user_name
+            item.save(update_fields=["strsituacao", "updated_by_id", "updated_by_name", "updated_at"])
 
     pending_cases = importacao.relatorio_validacao.casos.filter(
         strstatus=StatusCasoValidacao.PENDENTE
@@ -258,7 +260,9 @@ def _update_item_states(importacao):
         importacao.strstatusimportacao = StatusImportacaoLocal.PRONTA_PARA_INCORPORAR
     else:
         importacao.strstatusimportacao = StatusImportacaoLocal.SEM_REGISTROS_VALIDOS
-    importacao.save(update_fields=["strstatusimportacao", "updated_at"])
+    importacao.updated_by_id = ator.user_id
+    importacao.updated_by_name = ator.user_name
+    importacao.save(update_fields=["strstatusimportacao", "updated_by_id", "updated_by_name", "updated_at"])
 
 
 @transaction.atomic
@@ -276,6 +280,10 @@ def resolve_validation_case(
     case = CasoValidacaoImportacao.objects.select_for_update().get(pk=case.pk)
     if case.strstatus != StatusCasoValidacao.PENDENTE:
         raise serializers.ValidationError("Este caso já foi resolvido.")
+    if alternative is not None and alternative.idcasovalidacao_id != case.pk:
+        raise serializers.ValidationError(
+            {"alternativa_id": "A alternativa não pertence a este caso."}
+        )
     items = list(
         case.itens.select_related(
             "idorgaoorganograma",
@@ -353,6 +361,14 @@ def resolve_validation_case(
             for field, value in fields.items():
                 setattr(item, field, value)
             _sync_organogram_references(item, fields)
+            if {"idorgaoorganograma_id", "idunidadeorganograma_id"} & fields.keys():
+                if not _validate_organogram_references(case.idrelatoriovalidacao.idimportacaoplanilha, item):
+                    raise serializers.ValidationError(
+                        {"alteracoes": (
+                            "O órgão e a unidade devem pertencer ao organograma "
+                            "de referência e ser compatíveis."
+                        )}
+                    )
             item.updated_by_id = actor.user_id
             item.updated_by_name = actor.user_name
             item.save()
@@ -379,6 +395,12 @@ def resolve_validation_case(
     case.updated_by_id = actor.user_id
     case.updated_by_name = actor.user_name
     case.save()
+    importacao = case.idrelatoriovalidacao.idimportacaoplanilha
+    if action != AcaoResolucaoValidacao.DESCARTAR_LINHAS:
+        # Congelar jsondepois com o estado efetivo da linha nesta transação,
+        # não com a situação de trabalho anterior ao recálculo.
+        _update_item_states(importacao, ator=actor)
+        items = list(case.itens.all())
     ResolucaoValidacao.objects.create(
         idcasovalidacao=case,
         idalternativaresolucao=alternative,
@@ -393,8 +415,7 @@ def resolve_validation_case(
     )
     if action == AcaoResolucaoValidacao.DESCARTAR_LINHAS:
         _close_cases_for_discarded_items(case, actor, justification)
-    importacao = case.idrelatoriovalidacao.idimportacaoplanilha
-    _update_item_states(importacao)
+        _update_item_states(importacao, ator=actor)
     if importacao.idconjuntolotacao_id:
         sync_lotation_set(importacao.idconjuntolotacao, actor=actor)
     return case
@@ -406,6 +427,13 @@ def incorporate_lotation(importacao: ImportacaoPlanilha, actor: AuditActor) -> i
     if importacao.strstatusimportacao != StatusImportacaoLocal.PRONTA_PARA_INCORPORAR:
         raise serializers.ValidationError(
             "A importação ainda não está pronta para incorporação."
+        )
+    if CasoValidacaoImportacao.objects.filter(
+        idrelatoriovalidacao__idimportacaoplanilha=importacao,
+        strstatus=StatusCasoValidacao.PENDENTE,
+    ).exists():
+        raise serializers.ValidationError(
+            "A importação ainda possui críticas pendentes de resolução."
         )
     source_items = list(
         importacao.itens_lotacao_importados.exclude(
@@ -489,11 +517,17 @@ def incorporate_lotation(importacao: ImportacaoPlanilha, actor: AuditActor) -> i
                 }
             ) from exc
     created = ItemLotacao.objects.bulk_create(candidates)
+    agora = timezone.now()
     ItemLotacaoImportado.objects.filter(
         pk__in=[item.pk for item in source_items]
-    ).update(strsituacao=StatusItemLotacaoImportado.INCORPORADO)
+    ).update(
+        strsituacao=StatusItemLotacaoImportado.INCORPORADO,
+        updated_by_id=actor.user_id, updated_by_name=actor.user_name, updated_at=agora,
+    )
     importacao.strstatusimportacao = StatusImportacaoLocal.INCORPORADA
-    importacao.save(update_fields=["strstatusimportacao", "updated_at"])
+    importacao.updated_by_id = actor.user_id
+    importacao.updated_by_name = actor.user_name
+    importacao.save(update_fields=["strstatusimportacao", "updated_by_id", "updated_by_name", "updated_at"])
     if importacao.idprocessocargainicial_id:
         register_lotation_import(
             importacao.idprocessocargainicial,

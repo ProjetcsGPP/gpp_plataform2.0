@@ -12,6 +12,7 @@ from apps.carga_org_lot.models import (
     StatusEventoOperacional,
     VisibilidadeEventoIntegracao,
 )
+from .despacho_organograma import CODIGO_FALHA_DESPACHO
 
 
 PHASES = tuple(value for value, _label in FaseIntegracaoProdest.choices)
@@ -82,6 +83,10 @@ def build_submission_workflow(submission) -> dict:
 
     latest_technical = {}
     for event in events:
+        # Falha/ack perdido no transporte Celery não é falha da PRODEST nem
+        # altera as fases de uma execução já iniciada ou encerrada.
+        if event.strcodigo == CODIGO_FALHA_DESPACHO:
+            continue
         if event.strvisibilidade != VisibilidadeEventoIntegracao.TECNICA:
             continue
         phase = canonical_event_phase(event)

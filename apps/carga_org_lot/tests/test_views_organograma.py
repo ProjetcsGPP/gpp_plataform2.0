@@ -361,7 +361,7 @@ class TestItemOrganograma:
         process = ProcessoCargaInicial.objects.get(idpatriarca=patriarca)
         assert process.strstatuslotacao == StatusLotacaoProcesso.DESATUALIZADA
 
-    def test_importacao_impede_exclusao_do_patriarca(
+    def test_importacao_e_preservada_na_exclusao_logica_do_patriarca(
         self,
         client_gestor_carga_lot,
         patriarca,
@@ -378,5 +378,6 @@ class TestItemOrganograma:
             binconteudo=b"abc",
         )
         response = client_gestor_carga_lot.delete(f"{PATRIARCAS_URL}{patriarca.pk}/")
-        assert response.status_code == 400
-        assert Patriarca.objects.filter(pk=patriarca.pk).exists()
+        assert response.status_code == 204
+        assert Patriarca.objects.get(pk=patriarca.pk).excluido_em is not None
+        assert ImportacaoPlanilha.objects.filter(idpatriarca=patriarca).exists()

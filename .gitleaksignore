@@ -1,0 +1,6 @@
+# Falsos positivos comprovados: literais sintéticos de testes M2M sem rede.
+# Exceções somente para estes achados históricos (commit/arquivo/regra/linha).
+# Não isentar pastas, regras, credenciais reais ou ocorrências em novos commits.
+8d615e7d9628ba941ae3e28e21dde9431593afad:apps/accounts/test_decisao_interna.py:generic-api-key:21
+8d615e7d9628ba941ae3e28e21dde9431593afad:apps/accounts/test_decisao_interna.py:generic-api-key:25
+8d615e7d9628ba941ae3e28e21dde9431593afad:apps/carga_org_lot/test_cliente_iam.py:generic-api-key:19

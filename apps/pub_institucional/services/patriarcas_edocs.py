@@ -220,30 +220,32 @@ def sincronizar_patriarcas_edocs(
     """Consulta e compara, mas nunca altera automaticamente o catálogo definitivo."""
 
     ator = ator or AtorAuditoriaEdocs()
-    coleta = ColetaPatriarcasEdocs.objects.create(
-        ambiente=settings.GPP_EDOCS_ENVIRONMENT,
-        situacao=SituacaoColetaPatriarcas.EM_EXECUCAO,
-        iniciada_em=timezone.now(),
-        **_valores_auditoria(ator),
-    )
-    _criar_evento(
-        ator=ator,
-        coleta=coleta,
-        tipo_evento=TipoEventoAuditoriaPatriarca.COLETA_INICIADA,
-        mensagem="Consulta ao catálogo de patriarcas iniciada.",
-    )
+    # Não manter a transação aberta durante a consulta externa.
+    with transaction.atomic():
+        coleta = ColetaPatriarcasEdocs.objects.create(
+            ambiente=settings.GPP_EDOCS_ENVIRONMENT,
+            situacao=SituacaoColetaPatriarcas.EM_EXECUCAO,
+            iniciada_em=timezone.now(),
+            **_valores_auditoria(ator),
+        )
+        _criar_evento(
+            ator=ator,
+            coleta=coleta,
+            tipo_evento=TipoEventoAuditoriaPatriarca.COLETA_INICIADA,
+            mensagem="Consulta ao catálogo de patriarcas iniciada.",
+        )
 
     try:
         resposta = (cliente or ClienteEdocs()).listar_patriarcas()
         normalizado = _normalizar_catalogo(resposta)
         _persistir_comparacao(coleta, normalizado, ator)
     except (ErroEdocs, ErroValidacaoPatriarcasEdocs) as exc:
-        _marcar_coleta_com_falha(coleta, ator, exc.__class__.__name__, str(exc))
+        coleta = _marcar_coleta_com_falha(coleta, ator, exc.__class__.__name__, str(exc))
         publicar_evento_edocs("edocs.patriarcas.coleta.falhou", _resumo(coleta))
         return coleta
     except Exception:
         logger.exception("Falha interna na sincronização de patriarcas do E-Docs")
-        _marcar_coleta_com_falha(
+        coleta = _marcar_coleta_com_falha(
             coleta,
             ator,
             "ErroInternoPatriarcasEdocs",
@@ -256,7 +258,10 @@ def sincronizar_patriarcas_edocs(
     return coleta
 
 
+@transaction.atomic
 def _marcar_coleta_com_falha(coleta, ator, codigo_erro, mensagem_erro):
+    # Rollback não restaura contagens/hash que já mudaram no objeto Python.
+    coleta = ColetaPatriarcasEdocs.objects.select_for_update().get(pk=coleta.pk)
     coleta.situacao = SituacaoColetaPatriarcas.FALHOU
     coleta.concluida_em = timezone.now()
     coleta.codigo_erro = codigo_erro
@@ -271,6 +276,7 @@ def _marcar_coleta_com_falha(coleta, ator, codigo_erro, mensagem_erro):
         mensagem="A consulta ao catálogo de patriarcas falhou.",
         metadados={"codigo_erro": coleta.codigo_erro},
     )
+    return coleta
 
 
 @transaction.atomic
@@ -572,6 +578,54 @@ def aplicar_decisao_divergencia_patriarca(
         },
     )
     return divergencia
+
+
+@transaction.atomic
+def incluir_novos_patriarcas_coleta(
+    coleta_id,
+    *,
+    justificativa: str,
+    ator: AtorAuditoriaEdocs,
+    coletar_detalhes: bool | None = None,
+) -> list[DivergenciaPatriarcaEdocs]:
+    """Confirma em lote somente inclusões novas pendentes da coleta escolhida.
+
+    A justificativa/comentário é preservada em cada decisão e seu evento.
+    Reutilizar a decisão individual mantém os campos obrigatórios, validações
+    de obsolescência e autoria. Qualquer conflito desfaz o lote inteiro.
+    """
+    if not justificativa.strip():
+        raise ErroDecisaoPatriarcaEdocs("A inclusão em lote exige justificativa.")
+    coleta = ColetaPatriarcasEdocs.objects.select_for_update().get(pk=coleta_id)
+    if coleta.situacao not in {
+        SituacaoColetaPatriarcas.CONCLUIDA,
+        SituacaoColetaPatriarcas.CONCLUIDA_COM_DIVERGENCIAS,
+    }:
+        raise ErroDecisaoPatriarcaEdocs("A inclusão exige uma coleta concluída.")
+    divergencias = list(
+        coleta.divergencias.select_for_update().filter(
+            comparacao=TipoComparacaoPatriarca.NOVO,
+            situacao=SituacaoDivergenciaPatriarca.PENDENTE,
+        ).order_by("id_externo", "pk")
+    )
+    if not divergencias:
+        raise ErroDecisaoPatriarcaEdocs("Não há patriarcas novos pendentes nesta coleta.")
+    # Não aplicar ATUALIZAR/DESATIVAR nem reverter decisões MANTER anteriores.
+    incluidas = [
+        aplicar_decisao_divergencia_patriarca(
+            divergencia.pk,
+            decisao=DecisaoDivergenciaPatriarca.ADICIONAR,
+            justificativa=justificativa,
+            ator=ator,
+            coletar_detalhes=coletar_detalhes,
+        )
+        for divergencia in divergencias
+    ]
+    transaction.on_commit(lambda: logger.info(
+        "EDOCS_PATRIARCAS_INCLUIDOS_EM_LOTE coleta_id=%s quantidade=%s usuario_id=%s",
+        coleta.pk, len(incluidas), ator.usuario_id,
+    ))
+    return incluidas
 
 
 @transaction.atomic

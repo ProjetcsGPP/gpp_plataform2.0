@@ -27,18 +27,32 @@ from apps.pub_institucional.models import (CodigoFonteMensalEdocs,
                                            TipoEventoColetaMensalEdocs)
 from apps.pub_institucional.services.calculos_edocs import (
     VERSAO_CALCULO_EDOCS, calcular_indicadores_edocs)
+from apps.pub_institucional.services.bloqueio_coleta_edocs import (
+    bloquear_coleta_edocs, confirmar_bloqueio_coleta_edocs)
 from apps.pub_institucional.services.cliente_edocs import (ClienteEdocs,
                                                            ErroEdocs)
 from apps.pub_institucional.services.patriarcas_edocs import (
     AtorAuditoriaEdocs, sincronizar_patriarcas_edocs)
 from apps.pub_institucional.services.implantacao_edocs import (
     registrar_implantacoes_observadas)
+from apps.pub_institucional.services.despacho_coleta_edocs import despachar_coleta_mensal_edocs
+from common.services.cliente_iam import (
+    IAMIndisponivel, PermissaoIAMNegada, decidir_atividade_remota,
+)
 
 logger = logging.getLogger(__name__)
 
 
 class ErroColetaMensalEdocs(ValueError):
     """A coleta não pode ser solicitada ou processada com segurança."""
+
+
+class AutorizacaoColetaRevogada(ErroColetaMensalEdocs):
+    """O solicitante perdeu a autorização antes de uma nova etapa."""
+
+
+class IAMColetaIndisponivel(ErroColetaMensalEdocs):
+    """Não foi possível obter decisão confiável do IAM."""
 
 
 @dataclass(frozen=True)
@@ -85,13 +99,48 @@ def _criar_evento(coleta, ator, tipo_evento, mensagem, metadados=None):
     )
 
 
-def _agendar_processamento(coleta_id) -> None:
-    transaction.on_commit(
-        lambda: signature(
-            "pub_institucional.processar_coleta_mensal_edocs",
-            args=(str(coleta_id),),
-        ).delay()
+def _revalidar_atividade(coleta, ator, etapa):
+    """Decisão sem cache antes de cada operação; o ator vem da coleta persistida."""
+    confirmar_bloqueio_coleta_edocs()
+    if not settings.PUBLICACOES_IAM_ATIVIDADES_REMOTAS_ATIVAS:
+        return
+    try:
+        decisao = decidir_atividade_remota(
+            url_decisao=settings.IAM_URL_PUBLICACOES,
+            caminho_decisao="/interno/iam/v1/decisoes-publicacoes/",
+            caminho_atividade="/interno/iam/v1/decisoes-atividade-publicacoes/",
+            token=settings.IAM_TOKEN_SERVICO_PUBLICACOES,
+            usuario_id=coleta.criado_por_id,
+            permissao="solicitar_coleta_mensal_edocs",
+            correlacao=str(coleta.pk),
+        )
+    except PermissaoIAMNegada as exc:
+        logger.warning("PUBLICACOES_COLETA_AUTORIZACAO_REVOGADA coleta=%s etapa=%s", coleta.pk, etapa)
+        raise AutorizacaoColetaRevogada(
+            "A autorização do solicitante foi revogada; a coleta foi interrompida."
+        ) from exc
+    except IAMIndisponivel as exc:
+        logger.error("PUBLICACOES_COLETA_IAM_INDISPONIVEL coleta=%s etapa=%s", coleta.pk, etapa)
+        raise IAMColetaIndisponivel(
+            "Não foi possível confirmar a autorização; a coleta foi interrompida."
+        ) from exc
+    _criar_evento(
+        coleta, ator, TipoEventoColetaMensalEdocs.AUTORIZACAO_VALIDADA,
+        "Autorização da atividade confirmada pelo IAM.",
+        {"etapa": etapa, "decisao_id": decisao["decisao_id"],
+         "versao_autorizacao": decisao["versao_autorizacao"]},
     )
+
+
+def _agendar_processamento(coleta_id, *, origem="API") -> None:
+    transaction.on_commit(lambda: despachar_coleta_mensal_edocs(
+        coleta_id,
+        publicador=lambda identificador: signature(
+            "pub_institucional.processar_coleta_mensal_edocs",
+            args=(identificador,),
+        ).delay(),
+        origem=origem,
+    ))
 
 
 @transaction.atomic
@@ -185,6 +234,7 @@ def reencaminhar_coleta_mensal_edocs(
         raise ErroColetaMensalEdocs(
             "Somente uma coleta ainda solicitada pode ser reencaminhada."
         )
+    origem = "MONITOR" if ator is None else "API"
     ator = ator or AtorAuditoriaEdocs(nome="recuperacao_automatica")
     coleta.atualizado_por_id = ator.usuario_id
     coleta.atualizado_por_nome = ator.nome
@@ -201,7 +251,7 @@ def reencaminhar_coleta_mensal_edocs(
         TipoEventoColetaMensalEdocs.REENCAMINHADA,
         "Solicitação mensal E-Docs reencaminhada para processamento.",
     )
-    _agendar_processamento(coleta.pk)
+    _agendar_processamento(coleta.pk, origem=origem)
     publicar_evento_edocs("edocs.mensal.coleta.reencaminhada", _resumo(coleta))
     return coleta
 
@@ -214,7 +264,14 @@ class _ClienteCatalogoObtido:
         return self.conteudo
 
 
+@transaction.atomic
 def _persistir_fonte(coleta, resposta: _RespostaFonte, ator):
+    confirmar_bloqueio_coleta_edocs()
+    atual = ColetaMensalEdocs.objects.select_for_update().get(pk=coleta.pk)
+    if atual.situacao != SituacaoColetaMensalEdocs.EXECUTANDO:
+        raise ErroColetaMensalEdocs(
+            "A coleta deixou de estar em execução antes de persistir a fonte."
+        )
     return FonteBrutaColetaMensalEdocs.objects.create(
         coleta=coleta,
         codigo_fonte=resposta.codigo,
@@ -373,7 +430,19 @@ def _criar_resultado_patriarca(
     )
 
 
-def executar_coleta_mensal_edocs(  # pylint: disable=too-many-locals
+def executar_coleta_mensal_edocs(
+    coleta_id,
+    *,
+    cliente: ClienteEdocs | None = None,
+) -> ColetaMensalEdocs:
+    """Uma execução por revisão; mantém o bloqueio até concluir ou falhar."""
+    with bloquear_coleta_edocs(coleta_id) as adquirido:
+        if not adquirido:
+            return ColetaMensalEdocs.objects.get(pk=coleta_id)
+        return _executar_coleta_mensal_edocs(coleta_id, cliente=cliente)
+
+
+def _executar_coleta_mensal_edocs(  # pylint: disable=too-many-locals,too-many-statements
     coleta_id,
     *,
     cliente: ClienteEdocs | None = None,
@@ -402,6 +471,7 @@ def executar_coleta_mensal_edocs(  # pylint: disable=too-many-locals
 
     fontes = {}
     try:
+        _revalidar_atividade(coleta, ator, "ANTES_CATALOGO")
         api = cliente or ClienteEdocs()
         mes = f"{coleta.competencia.mes:02d}"
         ano = coleta.competencia.ano
@@ -417,6 +487,9 @@ def executar_coleta_mensal_edocs(  # pylint: disable=too-many-locals
             _RespostaFonte(CodigoFonteMensalEdocs.EDOC_05, catalogo),
             ator,
         )
+        # A resposta já recebida fica auditável mesmo se a role for revogada
+        # durante a chamada. Nenhuma nova etapa começa sem outra decisão.
+        _revalidar_atividade(coleta, ator, "APOS_CATALOGO")
         comparacao = sincronizar_patriarcas_edocs(
             ator=ator,
             cliente=_ClienteCatalogoObtido(catalogo),
@@ -436,6 +509,7 @@ def executar_coleta_mensal_edocs(  # pylint: disable=too-many-locals
                 "Há patriarca selecionado ausente no catálogo atual do E-Docs."
             )
 
+        _revalidar_atividade(coleta, ator, "ANTES_EDOC_01")
         fontes[CodigoFonteMensalEdocs.EDOC_01] = api.relatorio_processos(mes, ano)
         _persistir_fonte(
             coleta,
@@ -445,6 +519,7 @@ def executar_coleta_mensal_edocs(  # pylint: disable=too-many-locals
             ),
             ator,
         )
+        _revalidar_atividade(coleta, ator, "ANTES_EDOC_03")
         fontes[CodigoFonteMensalEdocs.EDOC_03] = api.relatorio_documentos(mes, ano)
         _persistir_fonte(
             coleta,
@@ -456,27 +531,31 @@ def executar_coleta_mensal_edocs(  # pylint: disable=too-many-locals
         )
         for patriarca in patriarcas:
             identificador = patriarca.id_externo
+            _revalidar_atividade(coleta, ator, f"ANTES_EDOC_02:{identificador}")
             processos = api.relatorio_processos_por_patriarca(
                 identificador, mes, ano
             )
-            documentos = api.relatorio_documentos_por_patriarca(
-                identificador, mes, ano
-            )
             fontes[(CodigoFonteMensalEdocs.EDOC_02, identificador)] = processos
-            fontes[(CodigoFonteMensalEdocs.EDOC_04, identificador)] = documentos
             _persistir_fonte(
                 coleta,
                 _RespostaFonte(CodigoFonteMensalEdocs.EDOC_02, processos, patriarca),
                 ator,
             )
+            _revalidar_atividade(coleta, ator, f"ANTES_EDOC_04:{identificador}")
+            documentos = api.relatorio_documentos_por_patriarca(
+                identificador, mes, ano
+            )
+            fontes[(CodigoFonteMensalEdocs.EDOC_04, identificador)] = documentos
             _persistir_fonte(
                 coleta,
                 _RespostaFonte(CodigoFonteMensalEdocs.EDOC_04, documentos, patriarca),
                 ator,
             )
+        _revalidar_atividade(coleta, ator, "ANTES_CONSOLIDACAO")
         resultados_patriarcas, resultados_organizacoes = _normalizar_resultados(
             coleta, fontes, patriarcas, ator
         )
+        _revalidar_atividade(coleta, ator, "ANTES_CONCLUSAO")
         _concluir_coleta(
             coleta,
             ator,
@@ -498,7 +577,10 @@ def executar_coleta_mensal_edocs(  # pylint: disable=too-many-locals
 
 @transaction.atomic
 def _concluir_coleta(coleta, ator, resultados_patriarcas, resultados_organizacoes):
+    confirmar_bloqueio_coleta_edocs()
     coleta = ColetaMensalEdocs.objects.select_for_update().get(pk=coleta.pk)
+    if coleta.situacao != SituacaoColetaMensalEdocs.EXECUTANDO:
+        raise ErroColetaMensalEdocs("A coleta deixou de estar em execução.")
     ResultadoMensalPatriarcaEdocs.objects.bulk_create(resultados_patriarcas)
     ResultadoMensalOrganizacaoEdocs.objects.bulk_create(resultados_organizacoes)
     coleta.situacao = SituacaoColetaMensalEdocs.SUCESSO
@@ -545,6 +627,8 @@ def _concluir_coleta(coleta, ator, resultados_patriarcas, resultados_organizacoe
 @transaction.atomic
 def _marcar_falha(coleta, ator, codigo, mensagem):
     coleta = ColetaMensalEdocs.objects.select_for_update().get(pk=coleta.pk)
+    if coleta.situacao != SituacaoColetaMensalEdocs.EXECUTANDO:
+        return coleta
     coleta.situacao = SituacaoColetaMensalEdocs.ERRO
     coleta.concluida_em = timezone.now()
     coleta.quantidade_fontes_brutas = coleta.fontes_brutas.count()
@@ -560,6 +644,29 @@ def _marcar_falha(coleta, ator, codigo, mensagem):
     )
     publicar_evento_edocs("edocs.mensal.coleta.falhou", _resumo(coleta))
     return coleta
+
+
+def encerrar_coleta_interrompida_edocs(coleta_id, *, limite):
+    """Encerra uma execução órfã sem repetir chamadas ou apagar evidências."""
+    with bloquear_coleta_edocs(coleta_id) as adquirido:
+        if not adquirido:
+            return False
+        with transaction.atomic():
+            coleta = ColetaMensalEdocs.objects.select_for_update().get(pk=coleta_id)
+            if (
+                coleta.situacao != SituacaoColetaMensalEdocs.EXECUTANDO
+                or coleta.iniciada_em is None
+                or coleta.iniciada_em > limite
+            ):
+                return False
+            _marcar_falha(
+                coleta,
+                AtorAuditoriaEdocs(nome="recuperacao_automatica"),
+                "ExecucaoInterrompida",
+                "A execução foi interrompida antes da conclusão; "
+                "as fontes recebidas foram preservadas. Solicite nova revisão.",
+            )
+            return True
 
 
 def _resumo(coleta):

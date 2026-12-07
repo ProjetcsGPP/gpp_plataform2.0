@@ -221,7 +221,7 @@ class ProcessoCargaInicialResumoSerializer(AuditableModelSerializer):
 class CriarOrganogramaInicialSerializer(serializers.Serializer):
     idpatriarca_id = serializers.PrimaryKeyRelatedField(
         source="idpatriarca",
-        queryset=Patriarca.objects.all(),
+        queryset=Patriarca.objects.filter(excluido_em__isnull=True),
     )
     strreferencia = serializers.CharField(
         required=False,
@@ -251,7 +251,7 @@ class ImportacaoPlanilhaSerializer(AuditableModelSerializer):
     )
     idpatriarca_id = serializers.PrimaryKeyRelatedField(
         source="idpatriarca",
-        queryset=Patriarca.objects.all(),
+        queryset=Patriarca.objects.filter(excluido_em__isnull=True),
     )
     idtipocarga_id = serializers.PrimaryKeyRelatedField(
         source="idtipocarga",
@@ -425,7 +425,14 @@ class ImportacaoPlanilhaSerializer(AuditableModelSerializer):
             )
         return arquivo
 
+    def _preservar_opcao_inicial_omitida(self, attrs):
+        # O PUT injeta o default mesmo sem envio do campo. O valor persistido
+        # só pode ser escolhido no processamento inicial, nunca apagado aqui.
+        if self.instance is not None and "criar_unidades_espelho" not in self.initial_data:
+            attrs.pop("flgcriarunidadesespelho", None)
+
     def validate(self, attrs):
+        self._preservar_opcao_inicial_omitida(attrs)
         if self.instance is None and "arquivo" not in attrs:
             raise serializers.ValidationError(
                 {"arquivo": "O arquivo da planilha é obrigatório."}
@@ -647,8 +654,13 @@ class ImportacaoPlanilhaSerializer(AuditableModelSerializer):
         if "idstatusprogresso" not in validated_data:
             validated_data["idstatusprogresso"] = StatusProgresso.objects.get(pk=1)
         actor = AuditActor.from_validated_data(validated_data)
+        process = get_or_create_active_process(validated_data["idpatriarca"], actor)
         conjunto = validated_data.get("idconjuntolotacao")
         if relatorio_lotacao is not None:
+            # Preservar a ordem já usada ao concluir a importação: processo
+            # antes do conjunto. A validação fora da transação pode ter lido
+            # um conjunto que outro gestor fechou enquanto o arquivo era lido.
+            process = ProcessoCargaInicial.objects.select_for_update().get(pk=process.pk)
             if conjunto is None:
                 conjunto = create_lotation_set(
                     patriarca=validated_data["idpatriarca"],
@@ -669,7 +681,9 @@ class ImportacaoPlanilhaSerializer(AuditableModelSerializer):
                     else TipoOperacaoImportacaoLotacao.INICIAL
                 )
             else:
+                conjunto = ConjuntoLotacao.objects.select_for_update().get(pk=conjunto.pk)
                 ensure_set_accepts_import(conjunto)
+                validated_data["idconjuntolotacao"] = conjunto
                 has_active_set = ConjuntoLotacao.objects.filter(
                     idimportacaoorganograma=validated_data[
                         "idimportacaoorganograma"
@@ -685,7 +699,6 @@ class ImportacaoPlanilhaSerializer(AuditableModelSerializer):
                         else TipoOperacaoImportacaoLotacao.INICIAL
                     )
                 )
-        process = get_or_create_active_process(validated_data["idpatriarca"], actor)
         validated_data["idprocessocargainicial"] = process
         instance = super().create(validated_data)
         if relatorio is not None:
@@ -734,7 +747,9 @@ class ImportacaoPlanilhaSerializer(AuditableModelSerializer):
                 for issue in relatorio_lotacao.errors + relatorio_lotacao.warnings
                 if issue.codigo != "cargo_correspondencia_sugerida"
             ]
-            if other_pending:
+            if not relatorio_lotacao.leitura_completa:
+                instance.strstatusimportacao = StatusImportacaoLocal.REJEITADA
+            elif other_pending:
                 instance.strstatusimportacao = StatusImportacaoLocal.AGUARDANDO_REVISAO
             elif cargo_issues:
                 instance.strstatusimportacao = (
