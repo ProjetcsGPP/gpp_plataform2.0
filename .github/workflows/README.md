@@ -61,6 +61,20 @@ continua sendo impeditiva para o merge, mesmo que o comentário seja publicado.
 Referências: [uso do token pela ação Gitleaks v2](https://github.com/gitleaks/gitleaks-action/blob/v2/README.md#environment-variables)
 e [permissões por job no GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idpermissions).
 
+Na revisão posterior de 07/12/2026, autorizada separadamente, foram
+classificados três falsos positivos em literais sintéticos de testes M2M.
+`.gitleaksignore` identifica exclusivamente seus fingerprints históricos
+(commit, arquivo, regra e linha). Não altera as exclusões preexistentes de
+`.gitleaks.toml`, não cria baseline para credenciais reais e não dispensa a
+investigação dos achados históricos já registrados. Ocorrências em outro
+commit/arquivo/linha continuam sujeitas à varredura. A regressão em
+`apps/core/tests/test_configuracao_gitleaks.py` limita essas três exceções.
+Ver [fingerprints do Gitleaks](https://github.com/gitleaks/gitleaks#-gitleaksignore).
+
+Os scanners não se cancelam mutuamente (`fail-fast: false`). CodeQL não
+ignora erro da análise; Trivy falha ao detectar vulnerabilidades altas/críticas
+com correção disponível. Falha ou cancelamento não equivale a validação aprovada.
+
 ---
 
 ### 📦 Trivy
@@ -77,6 +91,13 @@ Detecta:
 # 🧪 Testes e Qualidade
 
 Executado com banco PostgreSQL isolado para garantir consistência.
+
+O runner instala `postgresql-client`, `shellcheck` e `redis-server`, e prepara
+a [imagem oficial nginx](https://hub.docker.com/_/nginx) `stable-alpine` antes
+da suíte. Os testes de broker iniciam Redis descartável em porta dinâmica;
+os testes TLS usam contêineres nginx temporários com certificado de ensaio.
+Isso não ativa os perfis operacionais nem altera Redis/proxy existentes.
+O código exige `test_gpp_plataform` como destino exclusivo dos ensaios.
 
 ---
 

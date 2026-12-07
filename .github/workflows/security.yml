@@ -25,6 +25,8 @@ jobs:
 
     if: github.event.pull_request.head.repo.full_name == github.repository
     strategy:
+      # Uma falha não deve cancelar os outros scanners e ocultar seu resultado.
+      fail-fast: false
       matrix:
         tool: [codeql, gitleaks, trivy]
 
@@ -46,7 +48,6 @@ jobs:
       - name: Analyze
         if: matrix.tool == 'codeql'
         uses: github/codeql-action/analyze@v3
-        continue-on-error: true
 
       - name: Run Gitleaks
         if: matrix.tool == 'gitleaks'
@@ -61,6 +62,7 @@ jobs:
           scan-type: fs
           severity: CRITICAL,HIGH
           ignore-unfixed: true
+          exit-code: "1"
 
   # 🧪 TESTES + QUALIDADE
   tests:
@@ -115,10 +117,18 @@ jobs:
           pip install -r requirements-dev.txt
           pip install pylint flake8 radon
 
-      - name: Install system quality tools
+      - name: Install system quality and integration tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y postgresql-client shellcheck
+          sudo apt-get install -y postgresql-client shellcheck redis-server
+
+      - name: Prepare disposable TLS proxy image
+        # Os ensaios usam somente contêineres temporários; não iniciar proxy fixo.
+        run: |
+          docker pull nginx:stable-alpine
+          docker image inspect nginx:stable-alpine --format '{{.Id}}'
+          redis-server --version
+          openssl version
 
       - name: Wait for Postgres
         run: |

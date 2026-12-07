@@ -1,0 +1,73 @@
+# Backend v0.2.0 — candidata e critérios de integração
+
+## Escopo autorizado em 07/12/2026
+
+Preservar o backend anterior em `v0.1.0` e `stable/v0.1`, ambos apontando para
+`856b6696e9488eca5046849822d86bd8e055df1e`. Integrar a candidata de isolamento
+à `main` pelo [PR #36](https://github.com/ProjetcsGPP/gpp_plataform2.0/pull/36)
+somente depois de validar os checks; publicar uma nova referência `v0.2.0`.
+Não reescrever histórico, não alterar frontend e não ativar os perfis isolados.
+Tag/branch preservam código, não constituem backup nem rollback do banco.
+
+A entrega inclui o estado integrado de IAM/Portal, Carga Org/Lot, Publicações
+Institucionais e Ações PNGI. O último é embrionário; lotação e integrações
+externas não recebem aceite completo por esta versão. O funcionamento manual
+de Publicações/Portal foi informado pelo responsável; isso não comprova todos
+os fluxos de Carga nem implantação institucional de produção.
+
+## Correção do CI
+
+O primeiro ensaio remoto da candidata apresentou 2.987 testes aprovados,
+43 falhas e dois skips. A análise dos testes falhos encontrou `redis-server`
+ausente e cache de imagens nginx vazio. O runner anterior não declarava essas
+dependências dos ensaios que já existiam e haviam passado localmente.
+
+O workflow agora instala o binário Redis e prepara `nginx:stable-alpine` antes
+da suíte. Cada ensaio continua responsável por seus processos, portas e
+contêineres descartáveis; nenhum serviço operacional é iniciado ou substituído.
+Não foram suprimidos testes, reduzida cobertura ou relaxadas guardas de banco.
+
+O Gitleaks também falhou ao comentar no PR e encontrou três literais sintéticos
+do contrato M2M. A permissão de comentário foi limitada ao job de segurança.
+Após autorização específica, somente os três fingerprints históricos foram
+classificados em `.gitleaksignore`; nenhum segredo emitido foi incluído nessa
+lista. A configuração preexistente de exclusões de `.gitleaks.toml` permanece
+inalterada e não permite declarar uma auditoria universal de todas as fontes.
+
+Calibração local com a mesma versão do scanner remoto, **8.24.3**, obtida com
+checksum oficial conferido:
+
+- Sem o arquivo de exceções: três achados, exatamente os fingerprints listados.
+- Com o arquivo de exceções: zero achados no intervalo `origin/main..HEAD`.
+- Um marcador sintético novo, fora dessas exceções, continua sendo bloqueado.
+- Duas regressões da configuração aprovadas em `test_gpp_plataform`.
+
+Os scanners da matriz agora terminam independentemente (`fail-fast: false`).
+CodeQL não ignora erro da análise; Trivy bloqueia achados altos/críticos com
+correção disponível. A ausência de rotação/remediação dos segredos históricos
+já registrada no plano não foi transformada em aprovação de segurança.
+
+## Gate desta candidata
+
+Este registro antecede o resultado remoto das correções. O histórico do PR e
+a futura release são a evidência final dos checks e do commit efetivamente
+integrado. Antes de integrar, conferir:
+
+- Suíte completa com PostgreSQL e cobertura mínima de 80%, sem falhas.
+- ShellCheck, Flake8, Pylint e relatórios de complexidade configurados.
+- Gitleaks, CodeQL e Trivy concluídos, sem contornar falhas.
+- `check`, coerência/aplicação das migrações e OpenAPI; auditoria de dependências.
+- Worktree, ausência de conflitos, referências remotas e conteúdo versionado.
+
+## Limites arquiteturais preservados
+
+O plano de execução [FEC-01–FEC-06](BACKEND_APPLICATION_ISOLATION_EXECUTION.md)
+continua com seus gates próprios, retomados após a demonstração. Esta release
+não declara isolamento operacional concluído. Compartilhamento físico de
+repositório/banco e dependências estruturais de IAM/common/core permanecem;
+a API pública de Publicações não pode depender de sessão ou disponibilidade IAM.
+
+Canal interno cifrado entre hosts, separação operacional de bancos/grants,
+retenção/auditoria independente, Monitor e aceite externo de lotação/PRODEST
+continuam sendo trabalhos posteriores, sem migração arquitetural incidental.
+Nenhum segredo foi rotacionado e o histórico Git foi preservado.
