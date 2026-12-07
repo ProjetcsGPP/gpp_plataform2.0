@@ -69,7 +69,7 @@ classificados três falsos positivos em literais sintéticos de testes M2M.
 investigação dos achados históricos já registrados. Ocorrências em outro
 commit/arquivo/linha continuam sujeitas à varredura. A regressão em
 `apps/core/tests/test_configuracao_gitleaks.py` limita essas três exceções.
-Ver [fingerprints do Gitleaks](https://github.com/gitleaks/gitleaks#-gitleaksignore).
+Ver [fingerprints do Gitleaks](https://github.com/gitleaks/gitleaks#gitleaksignore).
 
 Os scanners não se cancelam mutuamente (`fail-fast: false`). CodeQL não
 ignora erro da análise; Trivy falha ao detectar vulnerabilidades altas/críticas

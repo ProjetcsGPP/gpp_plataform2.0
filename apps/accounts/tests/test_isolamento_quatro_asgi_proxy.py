@@ -34,8 +34,11 @@ def _websocket_teste_aberto(origem, certificado, caminho, sessao):
     """Mantém uma conexão TLS real aberta para verificar fechamento tardio."""
     porta = int(origem.rsplit(":", 1)[1])
     contexto = ssl.create_default_context(cafile=certificado)
+    # Mesmo piso TLS dos ensaios HTTP/WS, sem relaxar certificado ou hostname.
+    contexto.minimum_version = ssl.TLSVersion.TLSv1_2
     with socket.create_connection(("127.0.0.1", porta), timeout=5) as bruto:
         with contexto.wrap_socket(bruto, server_hostname="localhost") as canal:
+            assert canal.version() in {"TLSv1.2", "TLSv1.3"}
             canal.settimeout(45)
             chave = base64.b64encode(os.urandom(16)).decode("ascii")
             requisicao = "\r\n".join([

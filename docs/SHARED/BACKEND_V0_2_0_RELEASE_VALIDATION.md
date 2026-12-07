@@ -67,6 +67,13 @@ Revalidação local da candidata temporária em 07/12:
 - As regressões do scanner e dos requisitos continuam obrigatórias; a suíte
   integral remota é o gate do commit final, não substituída por estes checks.
 
+A consulta dos alertas CodeQL do PR, além do status dos jobs, encontrou dois
+apontamentos `py/insecure-protocol` nos clientes WebSocket dos ensaios. Ambos
+passam a declarar `minimum_version = TLSv1_2`, mantendo validação de cadeia e
+hostname, e conferem que a conexão real negociou TLS 1.2 ou 1.3. Não foi
+desabilitada regra nem dispensado alerta. A correção segue a
+[recomendação oficial do CodeQL](https://codeql.github.com/codeql-query-help/python/py-insecure-protocol/).
+
 ## Gate desta candidata
 
 Este registro antecede o resultado remoto das correções. O histórico do PR e

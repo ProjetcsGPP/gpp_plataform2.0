@@ -58,8 +58,11 @@ def _perfil_asgi(perfil, porta, porta_proxy, banco, iam_url, tmp_path):
 def _websocket(origem, certificado, caminho, cookie=None):
     porta = int(origem.rsplit(":", 1)[1])
     contexto = ssl.create_default_context(cafile=certificado)
+    # Não depender de defaults da versão Python/OpenSSL usada pelo executor.
+    contexto.minimum_version = ssl.TLSVersion.TLSv1_2
     with socket.create_connection(("127.0.0.1", porta), timeout=5) as bruto:
         with contexto.wrap_socket(bruto, server_hostname="localhost") as canal:
+            assert canal.version() in {"TLSv1.2", "TLSv1.3"}
             canal.settimeout(8)
             chave = base64.b64encode(os.urandom(16)).decode("ascii")
             linhas = [
