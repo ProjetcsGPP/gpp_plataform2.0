@@ -67,6 +67,64 @@ def _travar(diretorio, espera):
         os.close(descritor)
 
 
+def _ler_arquivo_privado(diretorio, nome):
+    # O_NONBLOCK evita travar em FIFO antes de conferir o tipo no fstat.
+    descritor = os.open(nome, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK,
+                        dir_fd=diretorio)
+    try:
+        _validar_privado(descritor)
+        if os.fstat(descritor).st_size > 4096:
+            raise FalhaJornalLocal("EVENTO_EXCESSIVO")
+        conteudo = bytearray()
+        while len(conteudo) <= 4096:
+            parte = os.read(descritor, 4097 - len(conteudo))
+            if not parte:
+                return bytes(conteudo)
+            conteudo.extend(parte)
+        raise FalhaJornalLocal("EVENTO_EXCESSIVO")
+    finally:
+        os.close(descritor)
+
+
+def percorrer_jornal(diretorio, *, limite_arquivos):
+    """Leitura limitada, sem criar lock/arquivos, seguir links ou promover órfãos.
+
+    Não é snapshot atômico de um diretório com writer ativo. Nomes desconhecidos
+    e pendentes não são abertos; só códigos fechados chegam ao consumidor.
+    """
+    try:
+        with _abrir_diretorio(diretorio) as descritor, os.scandir(descritor) as entradas:
+            quantidade = 0
+            for entrada in entradas:
+                if entrada.name == ".escrita.lock":
+                    continue
+                if quantidade >= limite_arquivos:
+                    yield "LIMITE_VARREDURA", None, None
+                    return
+                quantidade += 1
+                if entrada.name.endswith(".pendente"):
+                    yield "PENDENTE", None, None
+                    continue
+                nome = entrada.name
+                try:
+                    valido = nome.endswith(".json") and str(UUID(nome[:-5])) == nome[:-5]
+                except ValueError:
+                    valido = False
+                if not valido:
+                    yield "NOME_DESCONHECIDO", None, None
+                    continue
+                try:
+                    conteudo = _ler_arquivo_privado(descritor, nome)
+                except FalhaJornalLocal as exc:
+                    yield str(exc), None, None
+                except OSError:
+                    yield "ARQUIVO_INDISPONIVEL", None, None
+                else:
+                    yield "JSON", nome[:-5], conteudo
+    except OSError:
+        raise FalhaJornalLocal("ARMAZENAMENTO_INDISPONIVEL") from None
+
+
 class GravadorArquivosJson:
     """Publica um arquivo completo por evento, com limite e trava multiprocesso."""
 

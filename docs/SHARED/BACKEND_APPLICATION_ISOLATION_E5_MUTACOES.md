@@ -2475,6 +2475,149 @@ foram usados em ambiente temporário, sem alterar dependências do projeto.
 Publicação autorizada somente da branch de trabalho, sem PR/merge/tag/release,
 ativação, frontend, migração adicional ou manutenção no principal.
 
+## Vigésimo oitavo incremento — inspeção local somente leitura do journal (14/12/2026)
+
+PUB-011/PUB-022, FEC-01. Após publicação autorizada do acumulado em
+`aa2ea4eeb3b926abe5beed0e611afdd3b2fe4af0`, confirmado no remoto e com worktree
+limpo naquele marco, retomada a consulta técnica do journal. Esse commit não
+inclui este incremento posterior. Não houve PR, merge, tag ou release.
+
+Implementados serviço em common e comando `inspecionar_jornal_local`, com
+resumo JSON e detalhe/exportação explícitos para stdout, filtros por app,
+correlação e UUID, limites de saída/varredura e ordenação por instante UTC/ID.
+Consulta app configurada com writer desligado sem reativá-lo. Não usa banco,
+IAM/broker ou checks de migração; não cria endpoint de auditoria nem privilégio
+HTTP novo. O UID técnico do processo e contagens ficam no logger existente,
+sem eventos/filtros, sem alegar identidade IAM ou trilha durável desse acesso.
+
+Leitura privada, sem criar lock ou alterar/remover/promover arquivos. Valida
+encoding UTF-8, versão, identidade arquivo/app, data e allowlist do mesmo DTO;
+rejeita chaves duplicadas e JSON inválido/profundo, tipos especiais, links e
+permissões inadequadas. Pendentes e nomes desconhecidos não são abertos.
+Saída inválida nunca inclui conteúdo bruto. Quota interrompendo a varredura,
+pendentes e inválidos tornam `requer_conferencia` verdadeiro; inspeção não é
+snapshot atômico, comprovante de fsync anterior ou garantia contra adulteração.
+
+**950 testes aprovados em 96,14 s**, incluindo **35 novos** de consulta;
+os novos não são somados ao total. Regressão anterior deste incremento passou
+com 948, antes dos dois casos adicionais de encoding/profundidade. Esses totais
+se sobrepõem aos 915 da preparação do commit e às rodadas anteriores.
+
+```bash
+.venv/bin/python -m pytest -q -o addopts='' --reuse-db --tb=line \
+  --show-capture=no --no-cov --maxfail=3 \
+  common/tests/test_consulta_jornal.py common/tests/test_jornal_local.py \
+  common/tests/test_rastreabilidade_negativas.py \
+  common/tests/test_cliente_iam.py common/tests/test_mixins_coverage.py \
+  apps/accounts/tests/test_trilha_decisoes_iam.py \
+  apps/accounts/tests/test_mutacoes_dominios_iam.py \
+  apps/accounts/tests/test_inventario_mutacoes_dominios.py \
+  apps/accounts/tests/test_auth_security.py \
+  apps/accounts/tests/test_auth_session.py \
+  apps/accounts/tests/test_auth_aplicacoes.py \
+  apps/accounts/tests/test_exclusao_usuario.py \
+  apps/carga_org_lot/test_permissoes_iam.py \
+  apps/carga_org_lot/tests/test_auditoria_aprendizado_cargos.py \
+  apps/carga_org_lot/tests/test_auditoria_observacao_cargos.py \
+  apps/carga_org_lot/tests/test_atomicidade_importacoes.py \
+  apps/carga_org_lot/tests/test_atomicidade_revisao_lotacao.py \
+  apps/acoes_pngi/tests/test_iam_remoto.py \
+  apps/acoes_pngi/tests/test_views_coverage.py apps/portal/tests/test_views.py \
+  apps/pub_institucional/tests/test_api_publica.py \
+  apps/pub_institucional/tests/test_permissoes_apresentacao.py \
+  apps/pub_institucional/tests/test_auditoria_visoes.py \
+  apps/pub_institucional/tests/test_atomicidade_visoes.py \
+  apps/pub_institucional/tests/test_concorrencia_congelamento_visoes.py \
+  apps/pub_institucional/tests/test_recursos_funcionais.py \
+  apps/pub_institucional/tests/test_edocs_mensal.py \
+  apps/core/tests/test_fronteiras_dominio.py \
+  apps/core/tests/test_fronteiras_dinamicas.py
+```
+
+Banco exclusivo `test_gpp_plataform`; diretórios/arquivos sintéticos de fixtures.
+Zero consultas no serviço de leitura, sem escrita explícita, preservando hashes,
+mtime, inode e permissões dos artefatos. Cobertos modo desligado/vazio, filtros,
+ordenação/limites, JSON/campos/identidade inválidos, pendentes, symlink, FIFO,
+hardlink, permissões e comando de resumo/detalhe/erro redigido. Não houve
+consulta do journal operacional nem aceite de recuperação/backup/disco real.
+
+Checks Django, coerência dos modelos/migrações e OpenAPI aprovados em conexão
+somente leitura do banco de testes, com zero erros e nove avisos conhecidos
+de enums. Pylint dos cinco arquivos envolvidos **10/10**, Flake8 apps/common
+e base settings, `pip check` e `git diff --check` aprovados. Sem suíte global,
+medição de cobertura, auditoria de vulnerabilidades ou CI remoto desta versão.
+
+Conferidos **194 links locais** nos sete documentos compartilhados afetados,
+nenhum inexistente. Scanner detect-secrets local, sem verificação em rede,
+examinou os **14 arquivos** da continuação, sem candidatos. Não é varredura
+do histórico, Gitleaks ou scanner completo do repositório.
+
+O novo código permanece local após o commit/push anterior. Configuração vazia,
+sem ativação, alteração de `.env`, migração, principal, frontend, PRODEST ou
+Monitor. Não há expurgo/recuperação automática ou prazo de retenção escolhido;
+consulta HTTP e governança de acesso/arquivamento seguem seus gates próprios.
+Contrato, exemplos e limites em [journal local](BACKEND_JORNAL_LOCAL.md#7-inspeção-local-somente-leitura--incremento-28-14122026).
+
+## Vigésimo nono incremento — filtros da pesquisa local por aplicação (14/12/2026)
+
+PUB-011/PUB-022, FEC-01. Autorizada a ampliação da inspeção local do incremento
+28: aplicação obrigatória, datas e horas independentes, atividade/tipo exatos
+e busca literal no JSON validado. Implementado `FiltrosPesquisaJornal` em
+common e integrado ao serviço/CLI existentes, sem acesso entre domínios,
+ORM, IAM ou broker. Não cria API/tela, configuração operacional ou ativação.
+
+Filtros combinados por AND, inclusive com correlação e UUID. Datas ISO e horas
+locais inclusivas usam `America/Sao_Paulo` com regras IANA; o intervalo de
+horas repete em cada dia, sem regravar timestamps UTC. Limite final em minuto
+ou segundo inclui toda a unidade informada. Intervalos invertidos e janela
+noturna atravessando meia-noite são recusados, não reinterpretados.
+Atividade/tipo são códigos exatos; texto usa contém/casefold sobre chaves e
+valores canônicos, até 200 caracteres imprimíveis, sem regex/SQL/wildcards.
+Filtros não são copiados ao log/recibo. Segredos não devem ser argumentos CLI.
+
+**997 testes aprovados em 94,02 s**, incluindo **47 novos** de pesquisa.
+Executado o mesmo comando de regressão do incremento 28, acrescentando
+`common/tests/test_pesquisa_jornal.py`. Os 950 anteriores não são somados:
+foram reexecutados junto aos novos, em `test_gpp_plataform`. Abrange IAM,
+Carga, Publicações, Ações PNGI, Portal, fronteiras e os mecanismos comuns.
+Não é suíte global, medição de cobertura, CI remoto ou ensaio operacional.
+
+Recorte dirigido: **163 aprovados em 3,09 s**, sobreposto à regressão acima:
+
+```bash
+.venv/bin/python -m pytest -q -o addopts='' --reuse-db --tb=line \
+  --show-capture=no --no-cov --maxfail=3 \
+  common/tests/test_pesquisa_jornal.py common/tests/test_consulta_jornal.py \
+  common/tests/test_jornal_local.py common/tests/test_rastreabilidade_negativas.py
+```
+
+Casos novos comprovam limites de dia UTC/local, hora repetida entre dias,
+precisão inclusiva, limites abertos, combinação AND/UUID, isolamento entre duas
+apps, ordenação/limite após filtrar, texto literal sem diferenciação de caixa,
+impossibilidade de pesquisar/exportar conteúdo inválido/pendente, rejeição de
+filtros malformados e preservação dos bytes persistidos. Horário de verão
+histórico demonstra uso de IANA, não UTC−3 fixo. Ausência de fuso falha antes
+da varredura; extremo de data irrepresentável falha explicitamente, sem falso
+resultado completo. Comando exercitado com opções combinadas e erro redigido.
+Dados e diretórios sintéticos; journal operacional não foi consultado.
+
+`check`, `makemigrations --check --dry-run`, `migrate --check` e OpenAPI
+aprovados, com guarda de banco `test_gpp_plataform` e transação somente leitura.
+Schema: zero erros e nove avisos conhecidos de nomes de enums, sem novo
+contrato HTTP. Pylint dos quatro arquivos desta ampliação **10/10**;
+Flake8 apps/common/base settings, `pip check` e `git diff --check` aprovados.
+Links locais dos documentos compartilhados conferidos sem inexistentes.
+Detect-secrets local examinou os **16 arquivos** da continuação com
+`--no-verify`, sem candidatos; não é auditoria de dependências vulneráveis,
+varredura de histórico ou certificação completa do repositório.
+
+Mantidos os limites de varredura/saída, conferência de pendentes/inválidos,
+acesso pelo usuário SO/settings e falta de snapshot atômico/WORM. FEC-01
+continua parcial; retenção, governança, consulta HTTP, recuperação de pendentes
+e ativação seguem separados. Sem alteração de `.env`, banco principal,
+frontend, migração, PRODEST, Monitor ou nova publicação Git. Semântica e
+exemplos no [contrato de pesquisa](BACKEND_JORNAL_LOCAL.md#8-pesquisa-por-data-hora-atividade-e-texto--incremento-29-14122026).
+
 ## Pendências e interpretação
 
 - Percorrer os demais endpoints mutáveis, classificando sucesso, validação,

@@ -81,8 +81,17 @@ sem ativação, provisionamento ou mudança de banco.
 Ver [contrato do journal](BACKEND_JORNAL_LOCAL.md) para cotas, concorrência,
 cancelamento, falha de disco, limites e operação ainda pendente.
 
+Incremento 28 acrescenta consulta/exportação técnica limitada por comando local,
+somente leitura, sem ativar o writer. Não é API/tela HTTP nem recuperação de
+pendentes; esses itens e retenção institucional continuam separados.
+
+Incremento 29 permite filtrar essa inspeção por data/hora local, atividade,
+tipo e texto literal, sempre dentro de uma aplicação e somente sobre eventos
+validados. Não amplia o contexto capturado pelo handler nem cria consulta HTTP;
+ver [contrato de pesquisa](BACKEND_JORNAL_LOCAL.md#8-pesquisa-por-data-hora-atividade-e-texto--incremento-29-14122026).
+
 A seção abaixo registra os critérios abertos no incremento 26; persistência
-local está implementada no recorte acima, mas retenção/consulta, ativação e
+local está implementada no recorte acima, mas retenção/consulta HTTP, ativação e
 cobertura anterior ao DRF continuam pendentes.
 
 A trilha técnica não deve ser gravada como manutenção de domínio bem-sucedida,

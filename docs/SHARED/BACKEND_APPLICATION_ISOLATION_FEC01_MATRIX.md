@@ -85,8 +85,10 @@ tentativas da operação. As provas datadas e seus limites continuam em
    já o localizou pelo hook normal; não consulta o alvo de uma ação negada.
    Incremento 27 implementa persistência JSON local independente em common,
    opt-in por app, interfaces síncrona/assíncrona e confirmação no disco.
-   Continua desativada. Retenção/consulta, ativação e negativas anteriores ao
-   DRF continuam pendentes. Ver [escopo](BACKEND_RASTREABILIDADE_TENTATIVAS_HTTP.md)
+   Continua desativada. Incremento 28 acrescenta inspeção/exportação local
+   limitada por CLI somente leitura; não é tela/API de auditoria nem recuperação.
+   Retenção, consulta HTTP, ativação e negativas anteriores ao DRF continuam
+   pendentes. Ver [escopo](BACKEND_RASTREABILIDADE_TENTATIVAS_HTTP.md)
    e [journal/limites](BACKEND_JORNAL_LOCAL.md).
    Não inventar ator/objeto a partir de entrada não autorizada ou falso sucesso.
 2. **Escritores automáticos/privilegiados:** aprendizado após decisão humana
@@ -161,3 +163,16 @@ SQL, concorrência multiprocesso real, SIGKILL durante escrita e interface async
 com saturação/cancelamento exercitados em destinos descartáveis. Configuração
 operacional continua vazia; não é aceite de retenção/disco real nem cobertura
 global. Ver [provas e limites](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#vigésimo-sétimo-incremento--journal-json-local-por-aplicação-14122026).
+
+Incremento 28: **950 aprovações proporcionais**, incluindo 35 novas de inspeção
+local somente leitura. Serviço/CLI sem banco, limites de varredura/saída,
+validação e preservação de pendentes/arquivos inválidos, inclusive com writer
+desligado. Não substitui API/tela de auditoria, retenção, recuperação ou ativação.
+Provas no [incremento 28](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#vigésimo-oitavo-incremento--inspeção-local-somente-leitura-do-journal-14122026).
+
+Incremento 29: **997 aprovações proporcionais**, incluindo 47 novas de pesquisa
+por data/hora local, atividade/tipo exatos e texto literal no JSON validado.
+Aplicação obrigatória e combinação AND; limites e isolamento preservados, sem
+regravar UTC ou consultar conteúdo inválido/pendente. Não somar aos 950 acima:
+foram reexecutados. FEC-01 continua parcial, sem ativação ou consulta HTTP.
+Provas no [incremento 29](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#vigésimo-nono-incremento--filtros-da-pesquisa-local-por-aplicação-14122026).

@@ -102,16 +102,29 @@ class ReciboJornal:
     motivo: str | None = None
 
 
-def _obter_gravador(aplicacao):
+@dataclass(frozen=True)
+class ConfiguracaoJornal:
+    diretorio: str
+    limite_registros: int
+    limite_bytes: int
+    espera_trava: float
+
+
+def obter_configuracao_jornal(aplicacao, *, para_consulta=False):
+    """Consulta explícita pode ler journal configurado com escritor desligado."""
+    if not isinstance(aplicacao, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", aplicacao):
+        raise FalhaJornalLocal("CONFIGURACAO_INVALIDA")
     configuracoes = getattr(settings, "GPP_JORNAL_LOCAL_APLICACOES", {})
     if not isinstance(configuracoes, dict):
         raise FalhaJornalLocal("CONFIGURACAO_INVALIDA")
+    if aplicacao not in configuracoes:
+        return None
     configuracao = configuracoes.get(aplicacao, {})
     if not isinstance(configuracao, dict) or not isinstance(configuracao.get("habilitado", False), bool):
         raise FalhaJornalLocal("CONFIGURACAO_INVALIDA")
     if not configuracao.keys() <= {"habilitado", "diretorio", "limite_registros", "limite_bytes", "espera_trava"}:
         raise FalhaJornalLocal("CONFIGURACAO_INVALIDA")
-    if not configuracao.get("habilitado", False):
+    if not para_consulta and not configuracao.get("habilitado", False):
         return None
     raiz = configuracao.get("diretorio")
     registros = configuracao.get("limite_registros", 10_000)
@@ -124,9 +137,16 @@ def _obter_gravador(aplicacao):
             or not _inteiro(tamanho, 4096, 1024 * 1024 * 1024) or not espera_valida):
         raise FalhaJornalLocal("CONFIGURACAO_INVALIDA")
     # Aplicação nunca vira nome de diretório a partir de header/URL. Validada no evento.
+    return ConfiguracaoJornal(str(Path(raiz) / aplicacao), registros, tamanho, espera)
+
+
+def _obter_gravador(aplicacao):
+    configuracao = obter_configuracao_jornal(aplicacao)
+    if configuracao is None:
+        return None
     return GravadorArquivosJson(
-        str(Path(raiz) / aplicacao), limite_registros=registros,
-        limite_bytes=tamanho, espera_trava=espera,
+        configuracao.diretorio, limite_registros=configuracao.limite_registros,
+        limite_bytes=configuracao.limite_bytes, espera_trava=configuracao.espera_trava,
     )
 
 

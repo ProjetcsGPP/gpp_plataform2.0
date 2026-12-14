@@ -173,9 +173,9 @@ sucesso de negócio antes do commit. Nenhuma transação distribuída foi criada
 - Não há expurgo automático. Ao atingir cota, preservar anteriores, recusar
   novas gravações e sinalizar falha. Retenção institucional, arquivamento,
   capacidade e procedimento autorizado de liberação precisam de definição.
-- Leitura técnica restrita dos JSONs é possível, mas API/tela de consulta,
-  exportação, recuperação de pendentes e sinal/alerta operacional ainda não
-  estão implementados. Não expor diretório por static/media/servidor web.
+- Consulta/exportação técnica limitada por CLI foi acrescentada no incremento
+  28, abaixo. API/tela de consulta, recuperação de pendentes e sinal/alerta
+  operacional continuam pendentes. Não expor por static/media/servidor web.
 - Não há assinatura, cadeia criptográfica ou proteção contra root/dono do
   arquivo; append-only é regra do writer, não WORM institucional. Usuários de
   sistema compartilhados não são fronteira forte entre aplicações.
@@ -190,3 +190,155 @@ e [fsync de conteúdo e diretório](https://man7.org/linux/man-pages/man2/fsync.
 FEC-01 continua parcial; observabilidade e dados/ativação permanecem em
 FEC-04/FEC-06. Provas desta entrega no
 [registro E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
+
+## 7. Inspeção local somente leitura — incremento 28, 14/12/2026
+
+O comando `inspecionar_jornal_local` usa `common.services.consulta_jornal`, sem
+ORM, IAM ou broker. Não executa checks/migrações de banco. Está disponível nos
+perfis que já instalam `common`; não cria endpoint nem permissão HTTP nova.
+A autorização técnica é a do usuário do sistema operacional e do settings,
+com o mesmo proprietário/permissões privados usados pelo gravador.
+
+Exemplos para uso **após configuração autorizada do destino**, não executados
+no journal operacional nesta entrega:
+
+```bash
+.venv/bin/python manage.py inspecionar_jornal_local \
+  --aplicacao PUB_INSTITUCIONAL --limite 100
+
+.venv/bin/python manage.py inspecionar_jornal_local \
+  --aplicacao PUB_INSTITUCIONAL --correlacao correlacao-sintetica --detalhar
+
+.venv/bin/python manage.py inspecionar_jornal_local \
+  --aplicacao PUB_INSTITUCIONAL \
+  --evento-id 00000000-0000-4000-8000-000000000001 --detalhar
+```
+
+Sem `--detalhar`, retorna somente resumo JSON. Com a opção, inclui eventos
+validados no mesmo JSON, como exportação técnica limitada para stdout. Quem
+receber/redirecionar essa saída precisa preservar sua restrição de acesso;
+IDs técnicos não são dados públicos. Não há arquivo de exportação criado
+automaticamente, upload ou transporte externo.
+
+Contrato do resultado:
+
+- `versao`, `aplicacao` e `varredura_completa`;
+- `requer_conferencia`: verdadeiro para pendentes, inválidos ou varredura
+  interrompida pelo limite, não para o simples filtro sem correspondência;
+- `contagem`: arquivos examinados, eventos válidos, correspondentes aos filtros,
+  pendentes e inválidos;
+- `motivos`: contagens por códigos fechados, sem nome de arquivo ou conteúdo
+  bruto de um registro inválido;
+- `registros_omitidos`: correspondentes encontrados, mas omitidos pelo limite
+  de saída; não estima arquivos que ficaram fora da varredura;
+- `registros`: só com `--detalhar` no comando, ordenados por instante do evento
+  UTC e UUID, mais recentes primeiro. Não é competência de publicação.
+
+Limite de saída entre 1 e 1.000, padrão 100. A varredura examina no máximo
+`limite_registros` configurado; se houver mais, sinaliza explicitamente visão
+parcial. A seleção dos mais recentes considera somente a varredura realizada.
+Não é snapshot atômico: um writer pode publicar enquanto a inspeção ocorre;
+repetir a consulta depois da gravação, sem confundir pendente com falha definitiva.
+
+Pode ler app configurada com `habilitado=False`, desde que seu destino e limites
+continuem definidos. Isso não ativa o escritor. App ausente retorna erro fechado
+`NAO_CONFIGURADO`; não procura automaticamente outros destinos. Não segue links,
+cria lock, muda permissões, remove arquivos ou promove pendentes. Leituras podem
+atualizar atime do filesystem; conteúdo, mtime, inode e permissões são preservados.
+
+Só lê arquivos regulares privados de até 4 KiB, com nome UUID canônico. Valida
+UTF-8, versão, identidade app/arquivo, data com timezone, campos e valores do
+mesmo `EventoJornal`. Campos extras/duplicados, outra aplicação/ID, versões
+incompatíveis, encoding inválido e JSON parcial são resumidos sem exportar o
+conteúdo. Pendentes/nomes desconhecidos não são abertos; hardlinks, symlinks,
+FIFOs e arquivos com permissão inadequada não são tratados como eventos válidos.
+O limite e o parser restrito seguem a cautela sobre dados não confiáveis da
+[documentação JSON do Python](https://docs.python.org/3.12/library/json.html).
+
+O comando emite `JORNAL_LOCAL_CONSULTA` no logger técnico existente, com app,
+UID do processo no SO, opção de detalhe e contagens. Não registra filtros,
+eventos ou suposto ator IAM. Isso não é nova auditoria durável do acesso ao
+journal; falha do logger não gera recursão ou impede a inspeção. Falhas do
+comando usam `JORNAL_LOCAL_CONSULTA_FALHOU motivo=<codigo>`, sem causa bruta.
+
+Validação estrutural de um JSON **não** comprova `fsync` anterior, assinatura,
+ausência de adulteração privilegiada ou completude histórica. Operação,
+retenção/arquivamento, recuperação de pendentes e ativação continuam abertas.
+
+## 8. Pesquisa por data, hora, atividade e texto — incremento 29, 14/12/2026
+
+A aplicação continua obrigatória, uma por consulta. Os filtros são opcionais,
+combinados por **AND**, inclusive com correlação e ID individual. São aplicados
+somente após validar o evento; pendentes e arquivos inválidos não são fonte de
+pesquisa nem têm seu conteúdo exportado.
+
+| Opção CLI / campo de `FiltrosPesquisaJornal` | Semântica |
+| --- | --- |
+| `--data-inicial` / `data_inicial` | Data local inclusiva, `AAAA-MM-DD`. |
+| `--data-final` / `data_final` | Data local inclusiva, `AAAA-MM-DD`. |
+| `--hora-inicial` / `hora_inicial` | Hora local inclusiva, `HH:MM` ou `HH:MM:SS`, repetida a cada dia. |
+| `--hora-final` / `hora_final` | Mesmo formato; inclui todo o último minuto ou segundo informado. |
+| `--atividade` / `atividade` | Código exato, sensível a maiúsculas/minúsculas, de `dados.acao`. |
+| `--tipo-evento` / `tipo_evento` | Código exato, sensível a maiúsculas/minúsculas, de `evento`. |
+| `--texto` / `texto` | Contém texto literal no JSON canônico validado, sem distinguir maiúsculas/minúsculas. |
+
+Datas e horas podem ser usadas separadamente, com somente início ou fim, ou
+combinadas. De 01 a 14 de dezembro, entre 08:00 e 18:00, significa **essa janela
+de horas em cada dia**, não um intervalo contínuo entre duas datas/horas.
+Intervalos invertidos são recusados; 22:00–02:00 exige duas consultas. Não se
+aceitam datas compactas, horas com offset ou frações de segundo como filtros.
+
+O fuso de pesquisa é `America/Sao_Paulo`, usando as regras IANA para a data do
+evento, inclusive mudanças históricas de horário de verão. Os timestamps UTC
+persistidos não são regravados. A conversão usa
+[zoneinfo](https://docs.python.org/3.12/library/zoneinfo.html) e
+[datetime](https://docs.python.org/3.12/library/datetime.html), não offset fixo.
+Ausência dos dados de fuso falha antes de iniciar a varredura.
+
+Atividade e tipo aceitam códigos técnicos de até 100 caracteres ASCII
+(`A-Z`, `a-z`, números, `_`, `.`, `:`, `-`), não descrições livres. Texto aceita
+de 1 a 200 caracteres imprimíveis, remove espaços nas extremidades e usa
+[casefold](https://docs.python.org/3.12/library/stdtypes.html#str.casefold).
+A busca abrange chaves e valores da serialização JSON canônica, com chaves
+ordenadas e sem espaços de formatação; não o arquivo bruto. `%`, `_` e símbolos
+de regex são literais: não há SQL LIKE, expressão regular ou execução de texto.
+Só é pesquisável o contexto técnico que o contrato do evento permite guardar,
+não corpos de requisição, descrições de atividades ausentes ou segredos.
+
+Exemplo técnico após configurar o destino por procedimento autorizado:
+
+```bash
+.venv/bin/python manage.py inspecionar_jornal_local \
+  --aplicacao PUB_INSTITUCIONAL \
+  --data-inicial 2026-12-01 --data-final 2026-12-14 \
+  --hora-inicial 08:00 --hora-final 18:00 \
+  --atividade partial_update --texto acesso_negado --detalhar
+```
+
+Uso compartilhado sem CLI:
+
+```python
+from common.services.consulta_jornal import inspecionar_jornal
+from common.services.pesquisa_jornal import FiltrosPesquisaJornal
+
+resultado = inspecionar_jornal(
+    "PUB_INSTITUCIONAL",
+    pesquisa=FiltrosPesquisaJornal(data_inicial="2026-12-01", texto="acesso_negado"),
+)
+```
+
+O contrato de saída versão 1 não muda: `correspondentes` e
+`registros_omitidos` consideram todos os filtros; `eventos_validos` conta todos
+os eventos válidos examinados na aplicação. O limite de saída é aplicado após
+filtrar. Permanecem os limites de varredura, indicação de visão parcial e
+ausência de snapshot atômico da seção 7.
+
+Filtros inválidos retornam `FILTRO_INVALIDO`; falta de dados IANA retorna
+`FUSO_INDISPONIVEL`. Um extremo UTC dos anos suportados pelo Python cuja
+conversão local ultrapasse esse intervalo retorna `DATA_FORA_INTERVALO`, sem
+falso resultado completo. Termos não são repetidos na saída ou no log do
+comando; eventos detalhados podem naturalmente conter o texto pesquisado.
+Argumentos CLI podem aparecer no histórico do shell e na lista de processos:
+não informar segredos como termos nem tratar essa interface como canal secreto.
+Não se cria endpoint HTTP, autorização IAM, índice em banco ou ativação do
+writer. Preservam-se as restrições de acesso/exportação da seção anterior.
