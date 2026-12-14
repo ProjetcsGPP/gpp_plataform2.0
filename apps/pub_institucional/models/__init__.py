@@ -1,3 +1,4 @@
+from apps.pub_institucional.models.auditoria_visoes import EventoAuditoriaVisaoPublicacao
 from apps.pub_institucional.models.edocs import (AmbienteEdocs,
                                                  ColetaPatriarcasEdocs,
                                                  DecisaoDivergenciaPatriarca,
@@ -50,6 +51,7 @@ __all__ = [
     "EventoAuditoriaImplantacaoEdocs",
     "EventoAuditoriaMunicipioEdocs",
     "EventoAuditoriaPreferenciaEflow",
+    "EventoAuditoriaVisaoPublicacao",
     "EventoAuditoriaPatriarcaEdocs",
     "EventoAuditoriaColetaMensalEdocs",
     "FonteBrutaColetaMensalEdocs",

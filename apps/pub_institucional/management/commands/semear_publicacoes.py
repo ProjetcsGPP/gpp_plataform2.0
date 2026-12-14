@@ -8,7 +8,10 @@ from apps.pub_institucional.services.recursos_funcionais import (
 
 
 class Command(BaseCommand):
-    help = "Cria ou atualiza aplicação, perfil, capabilities, menus e permissões."
+    help = (
+        "Reconcilia recursos IAM e cria visões ausentes com auditoria. "
+        "Preserva integralmente as visões existentes."
+    )
 
     def handle(self, *args, **options):
         try:
@@ -22,6 +25,8 @@ class Command(BaseCommand):
                 f"{resultado['capabilities']} capabilities, "
                 f"{resultado['associacoes']} associações, "
                 f"{resultado['menus']} menus e "
-                f"{resultado['permissoes']} permissões técnicas."
+                f"{resultado['permissoes']} permissões técnicas. "
+                f"Visões: {resultado['visoes_criadas']} criadas e "
+                f"{resultado['visoes_preservadas']} preservadas."
             )
         )

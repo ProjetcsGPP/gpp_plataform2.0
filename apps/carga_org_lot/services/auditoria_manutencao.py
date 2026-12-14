@@ -9,7 +9,7 @@ from django.db import transaction
 
 from ..models import (
     CargoReferenciaGlobal, DetalheStatusCarga, EventoAuditoriaManutencao,
-    MapeamentoCargoPatriarca, StatusCarga, StatusProgresso, TipoCarga,
+    MapeamentoCargoPatriarca, OcorrenciaCargoImportacao, StatusCarga, StatusProgresso, TipoCarga,
     TokenEnvioCarga, VariacaoCargoGlobal,
 )
 
@@ -26,6 +26,10 @@ RECURSOS = {
     VariacaoCargoGlobal: ("VARIACAO_CARGO", ("strdescricao", "strchave", "strstatus", "idcargoreferencia_id")),
     MapeamentoCargoPatriarca: (
         "MAPEAMENTO_CARGO", ("idpatriarca_id", "idvariacaocargo_id", "idcargoreferencia_id", "flgativo"),
+    ),
+    OcorrenciaCargoImportacao: (
+        "OCORRENCIA_CARGO", ("idpatriarca_id", "idvariacaocargo_id", "idimportacaoplanilha_id",
+                             "intquantidade", "jsonlocalizacoes"),
     ),
     TokenEnvioCarga: ("CARGA_LEGADA", ("idtipocarga_id", "idstatusprogresso_id")),
     DetalheStatusCarga: ("HISTORICO_CARGA_LEGADO", ("idtokenenviocarga_id", "idstatuscarga_id")),

@@ -39,9 +39,11 @@ FASE-4-PERM (corrige D-05):
 
 import logging
 
+from django.conf import settings
 from django.contrib.auth.models import Group
 from django.core.cache import cache
-from django.db.models.signals import m2m_changed, post_delete, post_save, pre_save
+from django.core.exceptions import ValidationError
+from django.db.models.signals import m2m_changed, post_delete, post_save, pre_delete, pre_save
 from django.dispatch import receiver
 
 # Importação explícita de bump_authz_version para patchabilidade em testes.
@@ -58,6 +60,37 @@ from apps.accounts.services.permission_sync import (  # noqa: E402
 )
 
 security_logger = logging.getLogger("gpp.security")
+
+
+@receiver(pre_delete, sender=settings.AUTH_USER_MODEL)
+@receiver(pre_delete, sender="accounts.UserProfile")
+def impedir_exclusao_fisica_usuario(sender, instance, **kwargs):
+    """Inclui delete em lote/cascata ORM; exclusão sem ator não vira manutenção."""
+    security_logger.warning("IAM_EXCLUSAO_FISICA_BLOQUEADA modelo=%s objeto_id=%s",
+                            sender._meta.label, instance.pk)
+    raise ValidationError("Usuários e perfis não podem ser excluídos fisicamente. Use a exclusão lógica auditada.")
+
+
+@receiver(pre_save, sender=settings.AUTH_USER_MODEL)
+def impedir_reativacao_usuario_excluido(sender, instance, **kwargs):
+    if not instance.pk or not instance.is_active:
+        return
+    from apps.accounts.models import UserProfile
+
+    if UserProfile.objects.filter(user_id=instance.pk, excluido=True).exists():
+        raise ValidationError("Usuário excluído não pode ser reativado por edição de is_active.")
+
+
+@receiver(pre_save, sender="accounts.UserProfile")
+def preservar_exclusao_usuario(sender, instance, **kwargs):
+    if not instance.pk:
+        return
+    campos = ("excluido", "data_exclusao", "excluido_por_id", "excluido_por_nome")
+    anterior = sender.objects.filter(pk=instance.pk, excluido=True).values(*campos).first()
+    if instance.excluido and not anterior and not getattr(instance, "_exclusao_logica_autorizada", False):
+        raise ValidationError("A exclusão deve ser feita pelo serviço auditado de usuários.")
+    if anterior and any(getattr(instance, campo) != anterior[campo] for campo in campos):
+        raise ValidationError("Os dados da exclusão de usuário não podem ser reescritos.")
 
 
 # ─── Auto-criação de auth_group ─────────────────────────────────────────────

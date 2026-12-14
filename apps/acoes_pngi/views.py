@@ -29,7 +29,7 @@ from rest_framework.filters import OrderingFilter
 from rest_framework.permissions import IsAuthenticated
 
 from config.iam_boundary import acoes_http_iam_remoto
-from common.mixins import AuditableMixin
+from common.mixins import AuditableMixin, MixinRastreabilidadeObjeto
 from common.schema import tag_all_actions
 
 from .permissoes_iam import CanPermissionAcoes
@@ -58,7 +58,7 @@ from .serializers import (
 # ---------------------------------------------------------------------------
 
 
-class PermissionedViewSetMixin:
+class PermissionedViewSetMixin(MixinRastreabilidadeObjeto):
     """
     Seleciona a permission Django correspondente à operação DRF atual.
 
@@ -82,6 +82,7 @@ class PermissionedViewSetMixin:
 
     permission_classes = [IsAuthenticated, CanPermissionAcoes]
     permission_map: dict[str, str] = {}
+    codigo_aplicacao_auditoria = "ACOES_PNGI"
 
     def get_permissions(self):
         self.required_permission = self.permission_map.get(self.action)

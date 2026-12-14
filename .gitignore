@@ -62,6 +62,7 @@ keys/*.pem
 # =========================
 htmlcov/
 .coverage
+.coverage.*
 
 # =========================
 # Celery local state
@@ -80,3 +81,9 @@ infra/publicacoes-dev/runtime/
 
 # Artefatos locais das coletas mensais E-Docs
 var/edocs/
+
+# Cópias locais de segurança; podem conter dados restritos do banco
+var/backups/
+
+# Journal privado local; contém IDs técnicos, nunca deve ser versionado
+var/jornal/

@@ -6,7 +6,9 @@ from collections import defaultdict
 import hashlib
 import re
 import unicodedata
+from uuid import uuid4
 
+from django.db import transaction
 from django.db.models import Count, Sum
 from rapidfuzz import fuzz
 
@@ -23,6 +25,8 @@ from apps.carga_org_lot.models import (
     VariacaoCargoGlobal,
 )
 from apps.carga_org_lot.services.lotacao import LotacaoIssue
+from apps.carga_org_lot.services.auditoria_manutencao import registrar_manutencao, resumir_manutencao
+from apps.carga_org_lot.services.workflow import AuditActor
 
 
 CARGO_RULES_VERSION = "cargos-v1"
@@ -146,17 +150,18 @@ def _candidate_suggestions(key: str, references) -> list[dict]:
     )[:MAX_SUGGESTIONS]
 
 
-def _register_observation(importacao, key, items, fields):
+def _register_observation(importacao, key, items, fields, *, ator, correlacao):
     representative = items[0].strcargooriginal.strip()[:255]
-    variation, _ = VariacaoCargoGlobal.objects.get_or_create(
+    variation, variation_created = VariacaoCargoGlobal.objects.select_for_update().get_or_create(
         strchave=key,
         defaults={"strdescricao": representative, **fields},
     )
+    antes_variacao = None if variation_created else resumir_manutencao(variation)
     locations = [
         {"aba": item.strabaorigem, "linha": item.intlinhaorigem}
         for item in items
     ]
-    occurrence, occurrence_created = OcorrenciaCargoImportacao.objects.get_or_create(
+    occurrence, occurrence_created = OcorrenciaCargoImportacao.objects.select_for_update().get_or_create(
         idvariacaocargo=variation,
         idimportacaoplanilha=importacao,
         defaults={
@@ -166,12 +171,14 @@ def _register_observation(importacao, key, items, fields):
             **fields,
         },
     )
+    antes_ocorrencia = None if occurrence_created else resumir_manutencao(occurrence)
     if not occurrence_created:
         occurrence.intquantidade = len(items)
         occurrence.jsonlocalizacoes = locations
         occurrence.updated_by_id = fields["updated_by_id"]
         occurrence.updated_by_name = fields["updated_by_name"]
         occurrence.save()
+    _auditar_catalogo(occurrence, antes_ocorrencia, ator, correlacao, origem="IMPORTACAO")
     _refresh_variation_statistics(variation)
 
     exact_reference = CargoReferenciaGlobal.objects.filter(
@@ -187,7 +194,7 @@ def _register_observation(importacao, key, items, fields):
         variation.save()
 
     if variation.idcargoreferencia_id is None and len(representative) <= 100:
-        observed_reference, _ = CargoReferenciaGlobal.objects.get_or_create(
+        observed_reference, reference_created = CargoReferenciaGlobal.objects.get_or_create(
             strchave=key,
             defaults={
                 "strnome": representative,
@@ -196,11 +203,13 @@ def _register_observation(importacao, key, items, fields):
                 **fields,
             },
         )
+        if reference_created:
+            _auditar_catalogo(observed_reference, None, ator, correlacao, origem="IMPORTACAO")
         variation.idcargoreferencia = observed_reference
         variation.updated_by_id = fields["updated_by_id"]
         variation.updated_by_name = fields["updated_by_name"]
         variation.save()
-    return variation, representative
+    return variation, representative, antes_variacao
 
 
 def _apply_reference(items, variation, reference):
@@ -246,9 +255,16 @@ def _append_suggestion_issues(report, items, key, representative, suggestions):
         ItemLotacaoImportado.objects.bulk_update(status_updates, ["strsituacao"])
 
 
-def analyze_imported_positions(importacao, report, staged_items, audit_data) -> dict:
+@transaction.atomic
+def analyze_imported_positions(importacao, report, staged_items, audit_data, *, correlacao=None) -> dict:
     """Registra todos os cargos e inclui críticas somente quando há decisão real."""
     fields = _audit_fields(audit_data)
+    ator = AuditActor(
+        user_id=fields.get("updated_by_id") or fields.get("created_by_id"),
+        user_name=fields.get("updated_by_name") or fields.get("created_by_name") or "",
+    )
+    if not isinstance(correlacao, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", correlacao):
+        correlacao = uuid4().hex
     confirmed_references = list(
         CargoReferenciaGlobal.objects.filter(
             strstatus=StatusCargoReferencia.CONFIRMADO,
@@ -268,12 +284,18 @@ def analyze_imported_positions(importacao, report, staged_items, audit_data) -> 
         "total_descricoes_novas": 0,
         "total_descricoes_em_analise": 0,
     }
-    for key, items in grouped.items():
-        variation, representative = _register_observation(
+    # Mesma ordem por PK do aprendizado humano para os registros existentes;
+    # chaves ausentes são criadas em ordem estável. Nenhum join é bloqueado.
+    list(VariacaoCargoGlobal.objects.select_for_update().filter(strchave__in=grouped).order_by("pk"))
+    for key in sorted(grouped):
+        items = grouped[key]
+        variation, representative, antes_variacao = _register_observation(
             importacao,
             key,
             items,
             fields,
+            ator=ator,
+            correlacao=correlacao,
         )
 
         reference = _resolved_reference(importacao, variation)
@@ -288,6 +310,7 @@ def analyze_imported_positions(importacao, report, staged_items, audit_data) -> 
                 variation.updated_by_name = fields["updated_by_name"]
                 variation.save()
             _apply_reference(items, variation, reference)
+            _auditar_catalogo(variation, antes_variacao, ator, correlacao, origem="IMPORTACAO")
             continue
 
         suggestions = _candidate_suggestions(key, confirmed_references)
@@ -299,6 +322,7 @@ def analyze_imported_positions(importacao, report, staged_items, audit_data) -> 
         variation.updated_by_id = fields["updated_by_id"]
         variation.updated_by_name = fields["updated_by_name"]
         variation.save()
+        _auditar_catalogo(variation, antes_variacao, ator, correlacao, origem="IMPORTACAO")
         for item in items:
             item.idvariacaocargo = variation
         ItemLotacaoImportado.objects.bulk_update(items, ["idvariacaocargo"])
@@ -319,6 +343,38 @@ def analyze_imported_positions(importacao, report, staged_items, audit_data) -> 
     return summary
 
 
+def _auditar_catalogo(instancia, antes, ator, correlacao, *, origem):
+    """Registra mudança efetiva, distinguindo importação e decisão humana."""
+    depois = resumir_manutencao(instancia)
+    if antes == depois:
+        return
+    registrar_manutencao(
+        instancia, identificador=instancia.pk,
+        acao=f"{origem}_INCLUSAO" if antes is None else f"{origem}_ALTERACAO",
+        antes=antes, depois=depois, ator=ator, correlacao=correlacao,
+    )
+
+
+def _obter_referencia_aprendizado(itens, ator):
+    nome = itens[0].strcargonormalizado.strip()
+    chave = cargo_key(nome)
+    if not chave:
+        return None, False
+    return CargoReferenciaGlobal.objects.select_for_update().get_or_create(
+        strchave=chave,
+        defaults={
+            "strnome": nome[:100],
+            "strstatus": StatusCargoReferencia.CONFIRMADO,
+            "strorigem": "REVISAO_IMPORTACAO",
+            "created_by_id": ator.user_id,
+            "created_by_name": ator.user_name,
+            "updated_by_id": ator.user_id,
+            "updated_by_name": ator.user_name,
+        },
+    )
+
+
+@transaction.atomic
 def learn_position_resolution(
     case,
     items,
@@ -328,8 +384,9 @@ def learn_position_resolution(
     actor,
     scope=EscopoMapeamentoCargo.GLOBAL,
     remember=False,
+    correlacao=None,
 ) -> None:
-    """Aplica o vínculo canônico e aprende apenas após decisão humana."""
+    """Aprende após decisão humana, com catálogo e auditoria na mesma transação."""
     if case.strcodigo != "cargo_correspondencia_sugerida" or not items:
         return
     if action == AcaoResolucaoValidacao.APLICAR_SUGESTAO:
@@ -343,45 +400,38 @@ def learn_position_resolution(
         should_remember = remember
     else:
         return
+    # Importação e aprendizado bloqueiam variações antes de referências.
+    variation_ids = ({item.idvariacaocargo_id for item in items if item.idvariacaocargo_id is not None}
+                     if reference is not None or should_remember else set())
+    variations = list(VariacaoCargoGlobal.objects.select_for_update().filter(pk__in=variation_ids).order_by("pk"))
+    reference_created = False
     if reference is None and should_remember:
-        normalized_name = items[0].strcargonormalizado.strip()
-        key = cargo_key(normalized_name)
-        if not key:
-            return
-        reference, _ = CargoReferenciaGlobal.objects.get_or_create(
-            strchave=key,
-            defaults={
-                "strnome": normalized_name[:100],
-                "strstatus": StatusCargoReferencia.CONFIRMADO,
-                "strorigem": "REVISAO_IMPORTACAO",
-                "created_by_id": actor.user_id,
-                "created_by_name": actor.user_name,
-                "updated_by_id": actor.user_id,
-                "updated_by_name": actor.user_name,
-            },
-        )
+        reference, reference_created = _obter_referencia_aprendizado(items, actor)
     if reference is None:
         return
+    if not isinstance(correlacao, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", correlacao):
+        correlacao = uuid4().hex
+    # Recarregar também a sugestão: ela pode conter um objeto já desatualizado.
+    reference = CargoReferenciaGlobal.objects.select_for_update().get(pk=reference.pk)
+    before_reference = None if reference_created else resumir_manutencao(reference)
     if reference.strstatus != StatusCargoReferencia.CONFIRMADO:
         reference.strstatus = StatusCargoReferencia.CONFIRMADO
         reference.updated_by_id = actor.user_id
         reference.updated_by_name = actor.user_name
         reference.save()
+    _auditar_catalogo(reference, before_reference, actor, correlacao, origem="APRENDIZADO")
 
-    variations = {
-        item.idvariacaocargo
-        for item in items
-        if item.idvariacaocargo_id is not None
-    }
     for variation in variations:
         if scope == EscopoMapeamentoCargo.GLOBAL:
+            before_variation = resumir_manutencao(variation)
             variation.idcargoreferencia = reference
             variation.strstatus = StatusVariacaoCargo.CONFIRMADA
             variation.updated_by_id = actor.user_id
             variation.updated_by_name = actor.user_name
             variation.save()
+            _auditar_catalogo(variation, before_variation, actor, correlacao, origem="APRENDIZADO")
         elif scope == EscopoMapeamentoCargo.PATRIARCA:
-            mapping, mapping_created = MapeamentoCargoPatriarca.objects.get_or_create(
+            mapping, mapping_created = MapeamentoCargoPatriarca.objects.select_for_update().get_or_create(
                 idpatriarca=case.idrelatoriovalidacao.idimportacaoplanilha.idpatriarca,
                 idvariacaocargo=variation,
                 defaults={
@@ -393,12 +443,14 @@ def learn_position_resolution(
                     "created_by_name": actor.user_name,
                 },
             )
+            before_mapping = None if mapping_created else resumir_manutencao(mapping)
             if not mapping_created:
                 mapping.idcargoreferencia = reference
                 mapping.flgativo = True
                 mapping.updated_by_id = actor.user_id
                 mapping.updated_by_name = actor.user_name
                 mapping.save()
+            _auditar_catalogo(mapping, before_mapping, actor, correlacao, origem="APRENDIZADO")
         for item in items:
             if item.idvariacaocargo_id != variation.pk:
                 continue

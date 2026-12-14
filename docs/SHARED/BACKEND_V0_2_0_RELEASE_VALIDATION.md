@@ -98,3 +98,27 @@ Canal interno cifrado entre hosts, separação operacional de bancos/grants,
 retenção/auditoria independente, Monitor e aceite externo de lotação/PRODEST
 continuam sendo trabalhos posteriores, sem migração arquitetural incidental.
 Nenhum segredo foi rotacionado e o histórico Git foi preservado.
+
+## Resultado da integração — 07/12/2026
+
+O [PR #36](https://github.com/ProjetcsGPP/gpp_plataform2.0/pull/36) foi integrado
+às 13:58:05 UTC no commit
+`a0467d68ac7cf8ebd07aaf7d9ff056136d2da06d`. A tag anotada e a
+[GitHub Release estável v0.2.0](https://github.com/ProjetcsGPP/gpp_plataform2.0/releases/tag/v0.2.0)
+foram publicadas, sem marcação de draft/pre-release. A referência anterior
+`v0.1.0`/`stable/v0.1` foi preservada.
+
+- [CI da candidata 7ae29cf](https://github.com/ProjetcsGPP/gpp_plataform2.0/actions/runs/47831720243):
+  sucesso, incluindo qualidade e os scanners do PR.
+- [CI da main integrada](https://github.com/ProjetcsGPP/gpp_plataform2.0/actions/runs/47836371295):
+  sucesso. A condição do workflow limita os scanners ao PR; o push da main
+  não representa uma segunda execução desses scanners.
+- Suíte integral: **3.032 aprovados, dois skips opt-in, 20 avisos e 89,99% de
+  cobertura**. Os skips e avisos dos ensaios não foram convertidos em aceite
+  de backup/restauração, reversão de dados ou operação institucional.
+
+Status, SHAs e release reconferidos no GitHub durante a retomada. A branch
+`feat/backend-isolamento-aplicacoes` foi mantida e avançada para essa main;
+trabalho posterior segue nela, sem alterar a tag ou atribuir os checks da
+release aos novos incrementos. Os gates FEC permanecem no
+[plano de execução](BACKEND_APPLICATION_ISOLATION_EXECUTION.md).

@@ -1,4 +1,6 @@
 from django.contrib import admin
+from django.contrib.auth import get_user_model
+from django.contrib.auth.admin import UserAdmin
 
 from .models import (
     AccountsSession,
@@ -6,6 +8,7 @@ from .models import (
     Attribute,
     Capability,
     ClassificacaoUsuario,
+    EventoAuditoriaUsuario,
     Menu,
     Role,
     RoleCapability,
@@ -15,6 +18,44 @@ from .models import (
     UserProfile,
     UserRole,
 )
+from .services.exclusao_usuario import excluir_usuario, excluir_usuarios
+
+
+class UsuarioAdmin(UserAdmin):
+    """Conserva o formulário existente e substitui apenas a exclusão física."""
+
+    list_filter = (*UserAdmin.list_filter, "profile__excluido")
+
+    def get_readonly_fields(self, request, obj=None):
+        campos = super().get_readonly_fields(request, obj)
+        if obj is not None and UserProfile.objects.filter(user_id=obj.pk, excluido=True).exists():
+            return (*campos, "is_active")
+        return campos
+
+    def delete_model(self, request, obj):
+        excluir_usuario(usuario_id=obj.pk, ator=request.user, origem="ADMIN_USUARIO")
+
+    def delete_queryset(self, request, queryset):
+        excluir_usuarios(usuarios_ids=list(queryset.values_list("pk", flat=True)),
+                         ator=request.user, origem="ADMIN_USUARIO")
+
+    def get_deleted_objects(self, objs, request):
+        # A confirmação não deve anunciar remoção de relações ou exigir
+        # permissões de delete dos objetos que serão integralmente preservados.
+        objetos = list(objs)
+        return ([str(objeto) for objeto in objetos],
+                {self.opts.verbose_name_plural: len(objetos)}, set(), [])
+
+    def get_actions(self, request):
+        acoes = super().get_actions(request)
+        if "delete_selected" in acoes:
+            funcao, nome, _ = acoes["delete_selected"]
+            acoes["delete_selected"] = (funcao, nome, "Excluir logicamente usuários selecionados")
+        return acoes
+
+
+admin.site.unregister(get_user_model())
+admin.site.register(get_user_model(), UsuarioAdmin)
 
 # =====================
 # TABELAS AUXILIARES
@@ -64,14 +105,17 @@ class UserProfileAdmin(admin.ModelAdmin):
         "tipo_usuario",
         "classificacao_usuario",
         "orgao",
+        "excluido",
+        "data_exclusao",
     )
-    list_filter = ("status_usuario", "tipo_usuario", "classificacao_usuario")
+    list_filter = ("status_usuario", "tipo_usuario", "classificacao_usuario", "excluido")
     search_fields = ("user__username", "user__email", "name", "orgao")
     readonly_fields = (
         "datacriacao",
         "data_alteracao",
         "idusuariocriacao",
         "idusuarioalteracao",
+        "excluido", "data_exclusao", "excluido_por_id", "excluido_por_nome",
     )
     fieldsets = (
         (
@@ -95,10 +139,33 @@ class UserProfileAdmin(admin.ModelAdmin):
                     "idusuarioalteracao",
                     "datacriacao",
                     "data_alteracao",
+                    "excluido", "data_exclusao", "excluido_por_id", "excluido_por_nome",
                 ),
             },
         ),
     )
+
+    def has_delete_permission(self, request, obj=None):
+        # Excluir apenas o perfil também destruiria dados da identidade.
+        # A manutenção da conta é feita pelo Admin de Usuários, com auditoria.
+        return False
+
+
+@admin.register(EventoAuditoriaUsuario)
+class EventoAuditoriaUsuarioAdmin(admin.ModelAdmin):
+    list_display = ("id", "usuario_id", "acao", "criado_em", "criado_por_id", "origem")
+    list_filter = ("acao", "origem")
+    search_fields = ("usuario_id", "criado_por_nome", "correlacao")
+    readonly_fields = tuple(campo.name for campo in EventoAuditoriaUsuario._meta.fields)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 # =====================

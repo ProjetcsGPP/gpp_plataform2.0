@@ -7,6 +7,7 @@ from rest_framework.exceptions import APIException
 
 from apps.core.permissions import CanPermission
 from common.authentication import enforce_csrf
+from common.services.rastreabilidade_acesso import obter_correlacao_requisicao
 from config.iam_boundary import carga_http_iam_remoto
 
 from .services.cliente_iam import (IAMIndisponivel, PermissaoIAMNegada,
@@ -64,7 +65,7 @@ class CanPermissionCarga(CanPermission):
             decisao = decidir_acesso_remoto(
                 credenciais={COOKIE_CARGA: valor_cookie},
                 permissao=permissao,
-                correlacao=request.headers.get("X-Correlation-ID"),
+                correlacao=obter_correlacao_requisicao(request),
             )
         except SessaoIAMInvalida as exc:
             raise SessaoCargaInvalida() from exc

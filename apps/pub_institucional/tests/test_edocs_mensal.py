@@ -410,7 +410,8 @@ def test_revogacao_em_outro_processo_durante_resposta_edocs(  # pylint: disable=
         EventoAuditoriaColetaMensalEdocs.objects.filter(coleta_id=coleta.pk).delete()
         ColetaMensalEdocs.objects.filter(pk=coleta.pk).delete()
         PatriarcaEdocs.objects.filter(pk=patriarca_selecionado.pk).delete()
-        User.objects.filter(pk=gestor_publicacoes_mensal.pk).delete()
+        # A conta pertence à fixture e será limpa pelo flush do banco de testes.
+        # Exclusão física de usuário não é uma operação admitida pela aplicação.
     assert processo.exitcode == 0
     assert resultado.situacao == SituacaoColetaMensalEdocs.ERRO
     assert resultado.codigo_erro == "AutorizacaoColetaRevogada"

@@ -776,6 +776,11 @@ AUTHORIZATION_AUTHENTICATED_ONLY_PATHS = [
     "/api/core/frontendlog/",  # log de erros do frontend — qualquer usuário autenticado
 ]
 
+# Journal independente de negativas HTTP. Adesão explícita por app/perfil;
+# nenhum diretório é provisionado nem escritor iniciado com o mapa vazio.
+# Contrato: docs/SHARED/BACKEND_JORNAL_LOCAL.md. Não confundir com LOGGING.
+GPP_JORNAL_LOCAL_APLICACOES = {}
+
 # ─── Logging de Segurança ──────────────────────────────────────────────────────────
 LOGGING = {
     "version": 1,

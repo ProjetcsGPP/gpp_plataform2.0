@@ -11,10 +11,11 @@ from rest_framework.views import APIView
 from apps.accounts.models import Aplicacao, UserRole
 from apps.portal.serializers import AplicacaoPortalSerializer, DashboardSerializer
 from common.schema import tag_all_actions
+from common.mixins import MixinRastreabilidadeObjeto
 
 
 @tag_all_actions("2 - Portal")
-class AplicacaoViewSet(viewsets.ReadOnlyModelViewSet):
+class AplicacaoViewSet(MixinRastreabilidadeObjeto, viewsets.ReadOnlyModelViewSet):
     """
     GET /api/portal/aplicacoes/         → lista apps visíveis no portal
     GET /api/portal/aplicacoes/{id}/    → detalhe de uma app
@@ -24,6 +25,7 @@ class AplicacaoViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Aplicacao.objects.filter(isshowinportal=True).order_by("nomeaplicacao")
     serializer_class = AplicacaoPortalSerializer
     permission_classes = [permissions.IsAuthenticated]
+    codigo_aplicacao_auditoria = "PORTAL"
 
 
 class DashboardView(APIView):
@@ -33,6 +35,7 @@ class DashboardView(APIView):
     """
 
     permission_classes = [permissions.IsAuthenticated]
+    codigo_aplicacao_auditoria = "PORTAL"
 
     @extend_schema(
         summary="Dashboard do Portal.",

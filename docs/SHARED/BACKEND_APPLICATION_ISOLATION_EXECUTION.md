@@ -1,8 +1,9 @@
 # Execução do isolamento do backend — linha de base e próximos gates
 
-**Revisão:** 2026-12-04. **Estado:** plano de execução iniciado; sem ativação dos
-perfis separados ou troca de proxy. Aplicações pontuais autorizadas: migrações
-de Carga `0022`/`0023` e Publicações `0016`/`0017` no banco principal, sem
+**Revisão:** 2026-12-14. **Estado:** execução retomada na branch de isolamento,
+a partir da versão estável `v0.2.0`, sem ativação dos perfis separados ou troca
+de proxy. Aplicações pontuais autorizadas: migrações
+de Carga `0022`/`0023`, Publicações `0016`/`0017`/`0018` e Accounts `0016` no banco principal, sem
 encerrar o gate de dados. Este documento atualiza a sequência operacional do
 [plano I0–I5](./BACKEND_APPLICATION_ISOLATION_PLAN.md) sem apagar seu histórico.
 Os resultados dos ensaios continuam nos contratos dos pilotos de
@@ -22,6 +23,136 @@ de banco, clone `_hml`, separação física de dados e cutover ficam **por últi
 O banco atual é compartilhado pelos perfis piloto e não há implantação
 institucional separada de produção/homologação. Nenhum teste ou perfil opt-in
 constitui autorização para ativação operacional.
+
+## Retomada após a versão estável — 07/12/2026
+
+O [PR #36](https://github.com/ProjetcsGPP/gpp_plataform2.0/pull/36) foi integrado
+sem reescrever o histórico. A tag anotada
+[`v0.2.0`](https://github.com/ProjetcsGPP/gpp_plataform2.0/releases/tag/v0.2.0)
+aponta para `a0467d68ac7cf8ebd07aaf7d9ff056136d2da06d`. A branch
+`feat/backend-isolamento-aplicacoes` foi avançada para esse commit e retomada
+por autorização do responsável. `v0.1.0`/`stable/v0.1` continuam preservadas.
+
+CI da [candidata](https://github.com/ProjetcsGPP/gpp_plataform2.0/actions/runs/47831720243)
+e da [main integrada](https://github.com/ProjetcsGPP/gpp_plataform2.0/actions/runs/47836371295)
+concluído com sucesso; ver o
+[registro da versão](BACKEND_V0_2_0_RELEASE_VALIDATION.md). Essa evidência
+substitui a pendência de CI **daquela candidata**, não a avaliação de novos
+commits, o tratamento de segredos históricos ou os gates operacionais.
+
+O primeiro incremento da retomada cobre a manutenção de visões editoriais:
+lock antes da leitura/validação do PATCH e transação até a composição da
+resposta de POST/PATCH. Foram reproduzidas sete falhas antes da correção;
+depois, **22 testes dirigidos e 516 testes na regressão ampliada** passaram
+em `test_gpp_plataform`. Os 22 estão incluídos nos 516, não são somados.
+Detalhes e limites no
+[décimo oitavo incremento E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#décimo-oitavo-incremento--concorrência-e-resposta-das-visões-editoriais-07122026).
+
+O décimo nono incremento estende a proteção à associação de seção e ao
+congelamento editorial: recarrega visões sob lock, ordena os bloqueios por UUID
+e rejeita fonte divergente com `409`, sem apagar o resultado anterior. Foram
+reproduzidas nove falhas no banco de testes antes da correção. A suíte dirigida
+passou com **36 casos**, incluídos na regressão ampliada de **530 aprovações**;
+ver
+[provas e limites E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#décimo-nono-incremento--congelamento-coerente-das-visões-07122026).
+
+O [desenho da trilha independente](../PUBLICACOES/AUDITORIA_VISOES_PUBLICACAO.md)
+foi inicialmente registrado como proposta em 07/12. Em 11/12, implementado o
+recorte HTTP POST/PATCH: eventos com ator, antes/depois, versões e seleção
+removida, sob a transação/lock já existentes. Regressão ampliada final com
+826 aprovações, incluindo 118 dirigidos; corrigido também callback robusto
+pós-commit no IAM/Publicações, sem alterar autorização. Check/schema/lint
+aprovados, com os avisos de enums preservados. A nova `pub_institucional.0018`
+foi aplicada somente no banco de testes e requer autorização distinta no
+principal. Na conclusão daquele incremento, faltava adequar o inicializador;
+essa lacuna foi tratada na entrega seguinte descrita abaixo. Ver o
+[vigésimo primeiro incremento E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#vigésimo-primeiro-incremento--auditoria-http-das-visões-11122026).
+
+O incremento 22 troca a sobrescrita das visões por inclusão somente das
+ausentes, auditada na mesma transação com origem/ator de sistema explícitos.
+Existentes preservam campos, seleção, versão, autoria e timestamps, sem
+eventos históricos fictícios. O comando não foi executado no principal;
+continua sendo inicializador legado de composição IAM, não uma nova API entre
+domínios. Ver as
+[provas e limites](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#vigésimo-segundo-incremento--inicializador-de-visões-sem-sobrescrita-11122026).
+Revalidação global após esse ajuste: **3.153 aprovados, dois skips opt-in,
+20 avisos de fork multithread e cobertura 90,17%**, em banco de testes. Essa
+medição corresponde ao estado após o incremento 22, não aos incrementos
+funcionais posteriores, sem agregar artefatos antigos; não constitui CI,
+auditoria atualizada de vulnerabilidades/segredos ou aceite de operação.
+
+Após autorização específica posterior, aplicada `pub_institucional.0018` no
+principal com novo backup completo/catalogado, guarda de plano exato e trava
+de migração. Plano global vazio, auditoria sem FKs e 27 tabelas anteriores
+preservadas por contagem/hash. Inicializador não executado, sem restart ou
+ativação; [registro da implantação](../PUBLICACOES/AUDITORIA_VISOES_PUBLICACAO.md#9-aplicação-autorizada-da-0018--11122026).
+
+Incremento 23 consolida a [matriz atual FEC-01](BACKEND_APPLICATION_ISOLATION_FEC01_MATRIX.md):
+81 operações (58 Carga/23 Publicações), com guarda explícita contra novas rotas
+sem classificação, permissão técnica ausente ou APIView mutável fora do router.
+414 testes proporcionais aprovados; não são nova suíte global/cobertura.
+As referências por grupo não dispensam as lacunas de negativas por objeto,
+escritores automáticos, falha contínua e concorrência descritas na matriz.
+Incremento 24 acrescenta a trilha independente do aprendizado de cargos durante
+resolução, preservando atomicidade e regras de lotação: referência, vínculo
+global e mapeamento local, sem evento fictício quando não há mudança.
+**873 testes proporcionais aprovados**, incluindo 27 novos cenários e dois
+ensaios concorrentes reais no PostgreSQL. Sem nova migração ou ativação.
+Incremento 25 cobre também observação/classificação automática de cargos e
+ocorrências durante importações, com origem distinta na mesma tabela de
+auditoria. Regressão proporcional: **963 aprovados**, incluindo os 46 dirigidos
+das duas origens e espera real entre aprendizado humano e reanálise. Limites no
+[registro E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#vigésimo-quinto-incremento--auditoria-da-observação-de-cargos-na-importação-11122026).
+Isso não audita SQL/admin indiscriminadamente nem encerra os demais itens de FEC-01.
+
+Incremento 26 acrescenta contexto técnico seguro às negativas DRF, incluindo
+objeto somente quando já localizado pelo fluxo normal, sem consulta extra.
+Corrigida cópia de caminho/texto livre pelo handler e unificada a correlação
+por request dos consumidores Carga/Publicações/Ações; Portal autenticado
+contemplado e API pública independente. **614 testes proporcionais aprovados**,
+incluindo 29 novos; complemento positivo/rollback com 440 aprovações, sem somar
+rodadas sobrepostas. Persistência independente, retenção e cobertura pré-DRF
+continuam pendentes, não substituídas por logs; ver
+[contrato de rastreabilidade](BACKEND_RASTREABILIDADE_TENTATIVAS_HTTP.md).
+
+Incremento 27 implementa [journal JSON local em common](BACKEND_JORNAL_LOCAL.md),
+opt-in por aplicação, sem ativação. Interfaces síncrona e assíncrona compartilham
+gravação privada confirmada após `fsync`, com cotas, trava multiprocesso e sem
+sobrescrever/expurgar registros. Integrado às negativas DRF sem depender de
+IAM/banco/broker. Retenção, consulta, operação de pendentes e cobertura pré-DRF
+continuam abertas; não se implementa Monitor nem se encerra FEC-01.
+
+### Retomada da exclusão de usuários — 11/12/2026
+
+A solicitação posterior de impedir remoção física de usuários foi retomada
+após interrupção por limite. Serviço IAM e Admin agora fazem exclusão lógica
+com estado, data/responsável, inativação e revogação de sessões, preservando
+vínculos. Evento independente é persistido na mesma transação; conta inativa
+é negada pelo autorizador compartilhado. Ver o
+[contrato e limites](BACKEND_IAM_EXCLUSAO_LOGICA_USUARIO.md) e o
+[vigésimo incremento E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#vigésimo-incremento--exclusão-lógica-auditada-de-usuários-11122026).
+
+Os 33 testes dirigidos foram reexecutados com sucesso no banco exclusivo de
+testes. A suíte integral interrompida anteriormente não teve resultado
+recuperável, portanto não foi declarada aprovada. A nova rodada global passou
+com 3.093 testes e dois skips opt-in. Encontrada/corrigida durante a revisão a
+guarda de identidade ativa dos cinco métodos de gestão da `UserPolicy`; após
+esse ajuste, 975 testes passaram no complemento dos consumidores compartilhados,
+incluindo os 53 dirigidos. Cobertura agregada 90,14%, com medição da política
+recolhida após o ajuste. Não somar rodadas nem atribuir a global ao último
+ajuste, revalidado proporcionalmente no complemento. Detalhes/avisos no E5.
+
+A migração `accounts.0016` foi inicialmente exercitada somente em
+`test_gpp_plataform`. Após autorização específica de continuidade, aplicada
+em `gpp_plataform` em 11/12, com backup completo local, SQL/plano conferidos,
+trava/timeouts e validação posterior somente de leitura. Plano global vazio;
+quatro usuários, três perfis, 327 sessões e sete vínculos preservados. Sem
+exclusão fictícia, restauração, ativação ou mudança de configuração. Ver o
+[registro da aplicação](BACKEND_IAM_EXCLUSAO_LOGICA_USUARIO.md#aplicação-autorizada-no-principal--11122026).
+
+As seções de corte/ensaios datadas abaixo permanecem como evidência histórica,
+não como descrição atual de worktree, commits ainda não publicados ou gates
+automaticamente encerrados pela release.
 
 ## Corte para demonstração — 04/12/2026
 
@@ -115,7 +246,7 @@ usar os testes com integrações sintéticas como aceite externo PRODEST/E-Docs.
 Após a demonstração, retomar FEC-01–FEC-06 a partir do estado abaixo, sem
 reabrir funcionalidades neste corte nem marcar gates pendentes como concluídos.
 
-## Lista finita de encerramento — 03/12/2026, atualizada em 04/12
+## Lista finita de encerramento — 03/12/2026, atualizada em 14/12
 
 Esta lista organiza o restante de E5/E6, sem substituir as evidências dos
 incrementos nem declarar gates encerrados por contagem de testes. O objetivo
@@ -125,12 +256,12 @@ uma lacuna não pode ser silenciosamente transferida para o futuro.
 
 | ID | Bloco obrigatório | Critério de encerramento | Estado nesta revisão |
 | --- | --- | --- | --- |
-| FEC-01 | Mutações e autorização por objeto | Reconciliar todas as rotas mutáveis com testes de sucesso, validação, negativa IAM, integridade/escopo, auditoria e rollback aplicáveis; indicar explicitamente onde o legado não oferece trilha completa e decidir seu tratamento antes do aceite. | Parcial. Dezessete incrementos E5 comprovam fluxos específicos, ainda no worktree. Os oito CRUDs auxiliares/legados possuem trilha independente das 32 manutenções HTTP, com rollback, cascata auditada e concorrência. Após autorização específica, migrações de Carga 0022/0023 aplicadas e conferidas em gpp_plataform; sem ativação dos perfis isolados. Visões editoriais, auditoria de tentativas/outros escritores, históricos antigos e efeitos restantes continuam pendentes. |
-| FEC-02 | Validação global e segurança | Executar a suíte completa com o limiar de cobertura do CI, checks Django, coerência de migrações, schema, lint configurado, verificação de segredos e auditoria das dependências; registrar falhas/avisos e separar execução local de CI remoto. | Corte local validado: 3.030 aprovações, dois skips opt-in, cobertura 89,99%; checks/schema/lint aprovados. Candidata: 120 distribuições auditadas sem alertas/omissões; venv local atualizada sob autorização: 101 sem alertas/omissões e 18 testes dirigidos aprovados. Log retirado do índice com arquivo local preservado; diff/fontes funcionais sem novos achados. Gate global não encerrado: tratamento dos achados históricos, CI remoto e aceite operacional continuam distintos da candidata local. |
-| FEC-03 | Compatibilidade e retorno de binário | Escolher revisões elegíveis com os perfis atuais e repetir a matriz entre produtor/consumidores, HTTP/WS, API pública preenchida e tarefas; comprovar retorno individual sem reiniciar os demais ou repetir efeito externo. | Parcial. O ensaio A/B de 01/12 existe; a revisão A tem incompatibilidade WebSocket conhecida e não é destino operacional aprovado. Consolidar fontes atuais antes de selecionar os novos artefatos. |
+| FEC-01 | Mutações e autorização por objeto | Reconciliar todas as rotas mutáveis com testes de sucesso, validação, negativa IAM, integridade/escopo, auditoria e rollback aplicáveis; indicar explicitamente onde o legado não oferece trilha completa e decidir seu tratamento antes do aceite. | Parcial. Incrementos 18–22 cobrem edição/congelamento, exclusão lógica IAM e trilha HTTP/inicialização de visões; 23 reconcilia 81 operações. Os 24/25 auditam os escritores de cargos/ocorrências; o 26 acrescenta contexto técnico seguro às negativas, e o 27 implementa journal JSON local opt-in por app, ainda desligado. Os oito CRUDs auxiliares possuem trilha independente. accounts.0016 e pub_institucional.0018 aplicadas sob autorizações próprias. Retenção/consulta e ativação do journal, negativas pré-DRF, caminhos privilegiados fora dos serviços, falha contínua e limites de provas permanecem na matriz; sem ativar perfis. |
+| FEC-02 | Validação global e segurança | Executar a suíte completa com o limiar de cobertura do CI, checks Django, coerência de migrações, schema, lint configurado, verificação de segredos e auditoria das dependências; registrar falhas/avisos e separar execução local de CI remoto. | Referência v0.2.0 preservada, com seu CI histórico. Suíte global da rodada após incremento 22: 3.153 aprovados, dois skips opt-in, cobertura 90,17%; não é medição das alterações posteriores, que tiveram regressões proporcionais e checks/lint próprios. Falta revalidação global final; auditoria de vulnerabilidades e scanners de conteúdo/CI não foram reexecutados nesta entrega. Tratamento dos achados históricos e aceite operacional continuam separados; gate não encerrado por contagem de testes. |
+| FEC-03 | Compatibilidade e retorno de binário | Escolher revisões elegíveis com os perfis atuais e repetir a matriz entre produtor/consumidores, HTTP/WS, API pública preenchida e tarefas; comprovar retorno individual sem reiniciar os demais ou repetir efeito externo. | Parcial. O ensaio A/B de 01/12 existe; a revisão A tem incompatibilidade WebSocket conhecida e não é destino operacional aprovado. A v0.2.0 oferece uma referência consolidada para selecionar novos artefatos, mas não substitui a repetição da matriz nem comprova rollback de banco. |
 | FEC-04 | Observabilidade mínima do isolamento | Delimitar sinais/limiares e procedimento de resposta para serviço/IAM indisponível, fila represada, falha/ausência de worker e Beat duplicado; exercitar detecção e recuperação sem depender do futuro Monitor. | Pendente de delimitação e ensaio. Probes, logs e correlação existem, mas não equivalem a métricas/alertas operacionais aprovados. |
 | FEC-05 | Procedimentos de operação por serviço | Consolidar partida, parada, atualização, retorno e recuperação de tarefas com perfis/rotas/filas exclusivos; confirmar cookies próprios, um Beat, um escritor, comportamento público sem IAM e proteção de `/interno/`; revisar diferenças entre launcher de ensaio e supervisão de uso. | Parcial. Há runners e ensaios descartáveis; faltam consolidação final e definição explícita da configuração/topologia a ativar. Não ativar como consequência desta lista. |
-| FEC-06 | Dados e ativação — último bloco | Conferir constraints/grants/propriedade reais, migrações compatíveis, backup/restauração/rollback e neutralização de eventual clone; só depois, em janela autorizada, ativar por aplicação e observar as demais. | Retomada global após a demonstração, não dispensada. Aplicações pontuais autorizadas em 04/12: Carga 0022/0023 e Publicações 0016/0017 no banco principal, sem migrações pendentes na conferência posterior. Isso não aprova backup/restauração, rollback, grants, separação de dados ou cutover. |
+| FEC-06 | Dados e ativação — último bloco | Conferir constraints/grants/propriedade reais, migrações compatíveis, backup/restauração/rollback e neutralização de eventual clone; só depois, em janela autorizada, ativar por aplicação e observar as demais. | Continua por último. Carga 0022/0023 e Publicações 0016/0017 aplicadas em 04/12; Accounts 0016 e Publicações 0018 aplicadas em 11/12 sob autorizações próprias, com backups completos locais/catalogados e checks. Plano global vazio após a 0018, com auditoria sem FKs e conteúdo preexistente de Publicações preservado. Não houve ensaio de restauração, rollback DDL, grants, separação de dados ou cutover; os backups pontuais não fecham o gate. |
 
 **Ordem prática:** iniciar a revalidação FEC-02 enquanto se fecha a matriz
 FEC-01; corrigir falhas reproduzidas sem refatoração ampla. Com as fontes

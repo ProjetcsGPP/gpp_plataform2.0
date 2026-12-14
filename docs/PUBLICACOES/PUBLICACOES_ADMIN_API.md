@@ -50,6 +50,12 @@ O seed cria:
 - `GERAL_EFLOW`: todas as definições do snapshot vigente;
 - `MUNICIPIOS_EFLOW`: definições dos patriarcas com código IBGE.
 
+O comando cria somente as visões ausentes, com evento de inclusão e origem
+de sistema `INICIALIZACAO`, sem ID IAM fictício. As existentes são preservadas
+integralmente, inclusive ativação, seleção, autoria, timestamps e versão.
+Repetir o comando não é uma forma de manter/resetar visões nem gera auditoria
+retroativa. A migração `0018` é pré-requisito da nova escrita auditada.
+
 O escopo personalizado congela os IDs selecionados. No E-Flow, o filtro é
 aplicado às linhas normalizadas antes do cálculo de totais, Top 5 e
 percentuais. No E-Docs, a visão somente pode usar patriarcas presentes na
@@ -60,8 +66,33 @@ transação. PATCH sem `patriarcas_ids` preserva a seleção; lista explicitamen
 vazia em escopo `PERSONALIZADO` retorna `400` sem alteração. A autoria inicial
 da configuração e dos vínculos retidos é preservada; vínculos novos recebem
 o ator IAM atual. Campos de autoria e versão não são definidos pelo cliente.
-Isso não equivale a um histórico append-only de todas as mudanças da visão;
-ver [evidências e pendências E5](../SHARED/BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
+
+No PATCH, a configuração é bloqueada no banco **antes** de carregar e validar
+seus valores/seleções. Edições concorrentes da mesma visão são serializadas:
+cada uma valida o estado confirmado pela anterior e incrementa a versão a
+partir dele, preservando campos omitidos e a autoria dos vínculos retidos.
+Não foi introduzido um token de versão obrigatório no pedido: se dois PATCHs
+válidos alterarem o mesmo campo, prevalece o último executado sob esse lock.
+Uma edição que encontrar a visão inativa continua sujeita à validação existente.
+
+A transação de POST/PATCH também abrange a composição dos dados da resposta:
+falha nessa etapa desfaz configuração, seleção, autoria e callbacks locais de
+commit. Renderização posterior e entrega HTTP não fazem parte dessa garantia;
+perder a resposta no transporte não permite presumir rollback ou repetir a
+operação automaticamente. Leituras GET não adquirem o lock de edição.
+
+POST/PATCH passam a registrar `EventoAuditoriaVisaoPublicacao` na mesma
+transação: ator IAM, antes/depois, versões, delta e seleções incluídas/removidas.
+A descrição é resumida por tamanho UTF-8/SHA-256, sem texto livre integral.
+Falha no evento também reverte a manutenção; log técnico só é emitido após
+commit. A migração aditiva `0018` deve preceder o uso desse código.
+
+O DTO e as permissões existentes não mudam, e não há endpoint novo de
+consulta desses eventos. A trilha começa na manutenção real, sem inventar
+histórico legado. As inclusões atuais do inicializador também são auditadas,
+sem alterar existentes; ORM/SQL privilegiado não recebe cobertura implícita. Ver o
+[contrato da auditoria independente](AUDITORIA_VISOES_PUBLICACAO.md) e as
+[evidências e pendências E5](../SHARED/BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
 
 ## 4. Escolha temporal das fontes
 
@@ -84,6 +115,24 @@ seção. Publicar exige justificativa e `versao_registro`; valor desatualizado
 retorna conflito. Uma versão publicada não aceita recálculo. A substituição
 cria novo rascunho na mesma série e somente marca a anterior como substituída
 quando a nova versão é efetivamente publicada.
+
+Associação de seção recarrega e bloqueia a visão antes de validar sua ativação,
+fonte e perfil; não confia na instância lida antes de aguardar a publicação.
+O recálculo bloqueia a publicação e todas as visões usadas, ordenadas por UUID,
+antes de consultar suas seleções. Assim, edição e congelamento não misturam
+campos de uma versão com patriarcas de outra. A ordem dos bloqueios independe
+da ordem visual das seções e evita ciclos entre recálculos que compartilham visões.
+Locks são mantidos até o fim da transação, inclusive em rollback. Essa proteção
+é local aos escritores participantes, não uma transação com IAM/fontes externas.
+
+Se a fonte atual da visão não corresponder à fonte/snapshot já associado à
+seção, `recalcular` retorna `409`, com `errors.codigo` igual a
+`FONTE_VISAO_DIVERGENTE`, no envelope de erro existente. Nenhuma seção, hash,
+versão ou histórico desse recálculo é persistido. O gestor deve reabrir o
+candidato quando necessário, remover a seção e associar uma visão compatível;
+o servidor não troca E-Docs por E-Flow implicitamente. O perfil já associado à
+seção é preservado. Publicações publicadas permanecem imutáveis; editar a visão
+não altera seus resultados ou hashes.
 
 O `POST publicacoes/{uuid}/publicar/` exige os dois campos:
 

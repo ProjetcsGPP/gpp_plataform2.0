@@ -18,6 +18,10 @@ identidade/autorização, [IAM](../../docs/SHARED/REGRAS/IAM.md) e
   automática de negócio. Não executar provisionamento por efeito de uma consulta.
 - Não presumir gestão delegada completa por páginas: distinguir APIs existentes
   da evolução prevista para o Portal e os gestores das aplicações.
+- Usuários e perfis não são excluídos fisicamente. Usar o serviço de
+  [exclusão lógica auditada](../../docs/SHARED/BACKEND_IAM_EXCLUSAO_LOGICA_USUARIO.md),
+  preservando vínculos, autoria e sessões revogadas; não contornar as guardas
+  com operações em lote ou SQL.
 
 Fontes: [arquitetura de permissões](../../docs/PERMISSIONS_ARCHITECTURE.md),
 [API Accounts](../../docs/API_CONTRACT.md),

@@ -736,6 +736,8 @@ class ImportacaoPlanilhaSerializer(AuditableModelSerializer):
                 relatorio_lotacao,
                 staged_items,
                 validated_data,
+                correlacao=(self.context["request"].headers.get("X-Correlation-ID")
+                            if "request" in self.context else None),
             )
             cargo_issues = [
                 issue

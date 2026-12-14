@@ -150,8 +150,13 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "orgao",
             "datacriacao",
             "data_alteracao",
+            "excluido",
+            "data_exclusao",
+            "excluido_por_id",
+            "excluido_por_nome",
         ]
-        read_only_fields = ["user_id", "datacriacao", "data_alteracao"]
+        read_only_fields = ["user_id", "datacriacao", "data_alteracao", "excluido",
+                            "data_exclusao", "excluido_por_id", "excluido_por_nome"]
 
 
 # ─── UserCreate ─────────────────────────────────────────────────────────────────────────

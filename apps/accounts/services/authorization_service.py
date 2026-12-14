@@ -57,7 +57,7 @@ class AuthorizationService:
 
     def can(self, permission_codename: str, context: dict = None) -> bool:
 
-        if not self.user or not self.user.is_authenticated:
+        if not self.user or not self.user.is_authenticated or not self.user.is_active:
             return False
 
         if self._is_portal_admin():

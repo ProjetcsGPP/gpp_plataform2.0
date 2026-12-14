@@ -1,6 +1,6 @@
 # E5 — mutações, escopo e auditoria (01/12/2026)
 
-**Último complemento:** 04/12/2026. Cada incremento registra o estado e a
+**Último complemento:** 11/12/2026. Cada incremento registra o estado e a
 evidência daquela rodada; lacunas históricas não substituem as correções
 posteriores. O gate global continua parcial.
 
@@ -1699,6 +1699,782 @@ Nenhuma flag, credencial, `.env`, API/broker externo ou serviço em uso foi
 alterado. Segurança FEC-02 continua separada, sem rotação/expurgo ou retirada
 de log do Git. Sem commit/push nesta rodada.
 
+## Décimo oitavo incremento — concorrência e resposta das visões editoriais (07/12/2026)
+
+Retomada de FEC-01 na branch `feat/backend-isolamento-aplicacoes`, a partir de
+`v0.2.0` (`a0467d68ac7cf8ebd07aaf7d9ff056136d2da06d`). A revisão do primeiro
+incremento distinguiu sua atomicidade de `perform_create`/`perform_update`
+da leitura/validação anterior e da composição posterior da resposta.
+
+### Reprodução e correção
+
+Antes da correção, sete casos novos falharam em PostgreSQL real:
+
+- Quatro casos de falha na representação da resposta de POST/PATCH: exceção
+  comum deixava a mutação persistida; erro SQL fora da transação interna
+  também impedia consultar normalmente a transação do teste após a falha.
+- Três casos de PATCH concorrente: o segundo escritor não aguardava lock
+  antes de validar campos, situação ativa ou escopo/seleção. O teste mantém
+  a primeira validação aberta e consulta a espera do segundo PID em
+  `pg_stat_activity`, sem usar apenas atraso como prova de serialização.
+
+`VisaoConfiguracaoVisaoPublicacao` agora reutiliza o `MutacaoAtomicaMixin`
+de `common`, mantendo o handler de POST/PATCH até a composição dos dados da
+resposta na transação. O queryset de PATCH aplica `select_for_update()` antes
+de carregar a instância e suas seleções; a validação e o incremento da versão
+partem do estado confirmado pelo escritor anterior. GET continua sem esse lock.
+
+Não há novo campo obrigatório, token de versão de entrada, endpoint,
+capability, modelo ou migração. Edições válidas do mesmo campo continuam com
+semântica de último escritor; a serialização não é rejeição otimista de uma
+tela antiga. A negativa IAM acontece antes do handler transacional, pelo
+mecanismo existente. Não houve alteração no IAM compartilhado ou na API pública.
+
+### Evidência por operação
+
+| Recorte | Resultado comprovado | Limite |
+| --- | --- | --- |
+| POST/PATCH e resposta | Exceções Python/SQL após montar a representação desfazem configuração, seleção, autoria e callbacks de commit. | Não abrange renderização posterior ou entrega HTTP; não autoriza retry automático. |
+| Negativas IAM | `401/403/503` nas duas mutações preservam configuração e vínculos, inclusive autoria. | Decisão IAM simulada, não novo ensaio de transporte/proxy nem trilha independente de tentativa. |
+| Objeto inexistente | PATCH autorizado retorna `404` sem alterar outros registros. | Acervo compartilhado de gestores preservado; não cria propriedade individual por usuário. |
+| Edições de campos distintos | Duas conexões reais, espera `Lock` observada, versões 2/3 e preservação dos campos e da autoria retida. | Escritores HTTP da mesma visão, não ORM/admin/SQL privilegiado. |
+| Inativação e escopo concorrentes | PATCH posterior revalida o estado confirmado e retorna `400`, sem reativar implicitamente nem esvaziar seleção personalizada. | Não cobre todas as combinações de criação simultânea, recálculo ou escritores externos ao handler. |
+
+### Validações desta rodada
+
+Banco efetivo confirmado: **`test_gpp_plataform`**, respeitando a trava de
+`conftest.py`. Integrações IAM/E-Docs/IBGE/PRODEST permanecem sintéticas nos
+testes pertinentes; o domínio e as duas conexões dos casos de concorrência
+são reais. Não houve escrita no banco principal ou chamada externa de negócio.
+
+```bash
+.venv/bin/python -m pytest -q -o addopts='' --reuse-db --tb=line \
+  --show-capture=no --no-cov \
+  apps/pub_institucional/tests/test_atomicidade_visoes.py
+
+.venv/bin/python -m pytest -q -o addopts='' --reuse-db --tb=line \
+  --show-capture=no --no-cov apps/pub_institucional/tests common/tests \
+  apps/core/tests/test_fronteiras_dominio.py \
+  apps/core/tests/test_fronteiras_dinamicas.py
+```
+
+- Dirigida: **22 aprovados em 3,13 s**; ampliada: **516 aprovados em 68,58 s**,
+  sem skips/avisos. Os 22 integram os 516; não há nova cobertura global medida.
+- Django `check`, `makemigrations --check --dry-run` e `migrate --check`
+  executados com destino explícito de testes e conexão somente de leitura.
+- OpenAPI gerado/validado; **zero erros/nove avisos preexistentes de enums**.
+- Flake8 nos dois arquivos Python alterados aprovado após corrigir duas
+  indentações do teste; Pylint com settings de teste: **10,00/10**.
+
+### Próximos limites de FEC-01
+
+A autoria continua sendo a base existente de criador/última alteração: não
+foi criada trilha independente de alterações/remoções de seleção. Seu desenho
+e retenção são o próximo recorte, sem antecipar migração nesta rodada.
+
+O recálculo lê a configuração e consulta suas seleções em passos distintos.
+A edição concorrente com esse congelamento ainda exige ensaio e proteção
+próprios: o lock entre os handlers PATCH não comprova consistência dessa
+leitura editorial. Publicações já congeladas não são recalculadas por editar
+a visão. FEC-01 permanece parcial; as demais pendências abaixo não foram
+encerradas pelo total da regressão.
+
+Sem alteração de frontend, `.env`, credenciais, perfis, broker, serviços em uso
+ou migrações. Sem commit/push/tag/release nesta retomada. A validação remota
+da `v0.2.0` é da linha de base, não destes arquivos ainda no worktree.
+
+## Décimo nono incremento — congelamento coerente das visões (07/12/2026)
+
+Continuação de FEC-01/PUB-011/PUB-022/PUB-023, preservando o trabalho anterior
+no worktree. O incremento dezoito protege escritores HTTP; este verifica
+as leituras editoriais que precisam da mesma versão de campos e seleções.
+
+### Falhas reproduzidas
+
+Nove testes novos falharam antes da correção, em `test_gpp_plataform`:
+
+- E-Docs e E-Flow: edição durante recálculo misturava campos/versão antigos
+  com a seleção nova; na ordem inversa, o cálculo não aguardava uma edição
+  ainda não confirmada e congelava a versão anterior.
+- Associação de seção usava uma instância antiga: aceitava visão inativada
+  ou escolhia E-Docs depois de a visão já ter mudado para E-Flow.
+- Fonte alterada depois da associação permitia validar snapshot com fonte
+  da visão diferente da seção; reproduzido nas duas direções.
+- Dois recálculos com visões compartilhadas e ordens de seção inversas não
+  serializavam suas leituras. Esse caso também evita implementar o bloqueio
+  ingênuo por ordem visual, que permitiria ciclos entre escritores.
+
+### Correção e limites
+
+Associação recarrega a visão sob lock depois de bloquear a publicação. O
+recálculo bloqueia a publicação e depois todas as visões em ordem de UUID;
+não bloqueia joins anuláveis das coletas. Os objetos recarregados substituem
+as instâncias antigas antes de validar e ler seleções. O lock existente no
+PATCH participa da mesma fronteira e só prossegue após commit/rollback.
+
+Fonte divergente retorna `409`, `errors.codigo=FONTE_VISAO_DIVERGENTE`, usando
+o envelope e tratamento de conflito existentes. Não altera seções, resultados,
+hashes, versão ou eventos do cálculo rejeitado. O gestor deve ajustar a seção
+no candidato editável; não há troca implícita de origem. O perfil já associado
+à seção é preservado, sem modificar preferências E-Flow.
+
+Não existe novo campo obrigatório ou endpoint. OpenAPI de `recalcular`
+documenta o `409` e seu envelope; uma regressão confere que o método continua
+sem corpo obrigatório. A API pública mantém somente conteúdo congelado,
+independente de IAM, e não reconstrói resultados ao editar a visão.
+
+### Provas desta rodada
+
+Arquivo novo:
+[test_concorrencia_congelamento_visoes.py](../../apps/pub_institucional/tests/test_concorrencia_congelamento_visoes.py).
+
+- Quatorze casos: duas ordens de edição/recálculo em ambas as fontes;
+  associação com instância obsoleta; conflito de fonte em ambas as direções;
+  publicações publicadas preservadas em ambas as fontes; rollback Python/SQL
+  liberando a visão para edição; contrato OpenAPI; visões compartilhadas em
+  ordem inversa sem deadlock no ensaio.
+- Concorrência usa duas conexões PostgreSQL e observa `wait_event_type=Lock`,
+  com timeout e liberação em `finally`. IAM e catálogo IBGE sintéticos; cálculo,
+  persistência, histórico e hash reais. Não é novo ensaio HTTP entre processos.
+- A primeira revalidação detectou um erro no teste: esperava código no topo
+  da resposta, em vez de `errors.codigo`. Corrigido somente o teste, mantendo
+  o handler central e o contrato normalizado do projeto.
+- Suíte dirigida, incluindo os escritores do incremento anterior:
+  **36 aprovados em 10,93 s**, sem skips/avisos.
+- Regressão final de Publicações, `common` e fronteiras de domínio:
+  **530 aprovados em 75,22 s**, sem skips/avisos. Os 36 estão incluídos nos
+  530; não foi medida novamente a cobertura global.
+- Flake8 dos três arquivos Python deste incremento aprovado. Pylint com o
+  limiar do CI (`--fail-under=7.5`): **9,98/10**, aprovado. Permanecem somente
+  dois apontamentos do serviço editorial: módulo extenso e 36 variáveis
+  locais no mapa; ambos reconferidos também no conteúdo de HEAD, sem supressão
+  ou refatoração ampla nesta entrega.
+- Django `check`, `makemigrations --check --dry-run` e `migrate --check`
+  aprovados, com destino `test_gpp_plataform` e conexão somente de leitura.
+  OpenAPI gerado/validado: **zero erros/nove avisos preexistentes de enums**.
+
+```bash
+.venv/bin/python -m pytest -q -o addopts='' --reuse-db --tb=line \
+  --show-capture=no --no-cov \
+  apps/pub_institucional/tests/test_concorrencia_congelamento_visoes.py \
+  apps/pub_institucional/tests/test_atomicidade_visoes.py
+
+.venv/bin/python -m pytest -q -o addopts='' --reuse-db --tb=line \
+  --show-capture=no --no-cov apps/pub_institucional/tests common/tests \
+  apps/core/tests/test_fronteiras_dominio.py \
+  apps/core/tests/test_fronteiras_dinamicas.py
+```
+
+Foi registrado o
+[desenho de auditoria independente](../PUBLICACOES/AUDITORIA_VISOES_PUBLICACAO.md):
+registro de domínio sem FK, ator/versão, antes/depois, seleções removidas,
+redação, escritores suportados, rollback e retenção. É **proposta para o
+próximo incremento**, não entidade/migração ou endpoint implementado. O comando
+de inicialização foi apenas inventariado, não executado ou ampliado como
+dependência de IAM de runtime.
+
+O recorte protege escritores que respeitam o lock da visão. Não torna
+cadastros municipais/IBGE, coletas, IAM e fontes externas uma transação
+distribuída ou snapshot global; ORM/SQL privilegiado e todas as combinações
+possíveis não receberam esse aceite. Sem migração, frontend, `.env`, serviço,
+API externa de negócio, commit ou push nesta rodada. FEC-01 segue parcial.
+
+## Vigésimo incremento — exclusão lógica auditada de usuários (11/12/2026)
+
+Retomada da solicitação interrompida: usuários e perfis não podem ser
+fisicamente excluídos. O serviço IAM mantém a identidade/vínculos, preenche
+estado, data/hora e responsável, inativa a conta, revoga sessões e insere
+`EventoAuditoriaUsuario` na mesma transação. Operações individual/em lote no
+Admin usam o serviço, autorizado por `auth.delete_user`; não foi criada API
+REST de exclusão nem política de gestão delegada. O contrato está em
+[exclusão lógica auditada](BACKEND_IAM_EXCLUSAO_LOGICA_USUARIO.md).
+
+A trilha independente usa IDs/nomes lógicos, snapshots mínimos e correlação;
+não armazena cookies/tokens nem depende de FK ao usuário. As guardas ORM e o
+Admin recusam sua alteração/remoção, sem alegar proteção contra SQL
+privilegiado. A exclusão é idempotente e o lote atômico; reativação normal e
+remoção física de conta/perfil são recusadas.
+
+O autorizador compartilhado nega usuário inativo. **33 testes dirigidos
+passaram novamente em 11/12**, incluindo as quatro aplicações, decisões IAM
+remotas, atividades Carga/Publicações, HTTP Admin, disputa concorrente,
+idempotência e falhas com rollback. A execução integral anterior ficou sem
+resultado recuperável e não é evidência de aprovação.
+
+A nova rodada global terminou com **3.093 aprovados, dois skips opt-in e 20
+avisos de fork**. Durante essa execução, a revisão reproduziu um desvio nos
+cinco métodos de gestão da `UserPolicy`: atalhos administrativos autorizavam
+identidade inativa. Corrigida a guarda antes dos atalhos, inclusive com cache
+aquecido; acrescentados 20 testes. A revalidação posterior passou com **975
+casos**, incluindo os **53 dirigidos** e os consumidores compartilhados de
+IAM. Não somar as contagens nem atribuir a rodada global anterior à guarda
+final: o complemento é proporcional à fronteira alterada.
+
+Cobertura agregada **90,14%**, com cobertura antiga da `UserPolicy` descartada
+e recolhida do zero no complemento. Django check, coerência de migrações e
+`migrate --check` aprovados em conexão de teste somente leitura. OpenAPI sem
+erros e com nove avisos já documentados de enums; o modo `--fail-on-warn` os
+rejeita, sem supressão. Flake8 de `apps common` aprovado; Pylint dirigido
+10,00/10 e de `apps` 9,98/10. Os dois skips são backup/restauração/reversão e
+proxy alternativo 58445; não constituem aceite. Artefatos e escopo dos testes
+estão no contrato de exclusão, sem nova execução de CI/auditoria de dependências.
+
+A migração aditiva `accounts.0016_exclusao_logica_usuario` foi aplicada apenas
+no banco exclusivo de testes. Sua reversão recusa apagar estado/evidências;
+o teste dessa função não é ensaio de downgrade DDL. Aplicação no banco
+principal depende de autorização própria. Sem frontend, ativação de serviços,
+alteração de credenciais ou publicação Git. Isso não implementa a auditoria
+das visões editoriais: seu desenho continua proposta e FEC-01 segue parcial.
+
+## Vigésimo primeiro incremento — auditoria HTTP das visões (11/12/2026)
+
+Após autorização, aplicada `accounts.0016` ao principal, com cópia completa
+local compatível, verificação de catálogo, trava/timeouts e conferência de
+integridade. Nenhum usuário ou vínculo foi removido; detalhes no
+[registro IAM](BACKEND_IAM_EXCLUSAO_LOGICA_USUARIO.md#aplicação-autorizada-no-principal--11122026).
+Esse marco substitui apenas a pendência de implantação do vigésimo incremento,
+não o histórico dos ensaios nem os gates operacionais.
+
+Implementado `EventoAuditoriaVisaoPublicacao` no domínio Publicações, sem FK,
+único por visão/versão e com índice cronológico. POST/PATCH persistem ator IAM,
+origem HTTP_ADMIN, antes/depois, delta funcional e IDs internos/externos das
+seleções incluídas/removidas na mesma transação até a composição da resposta.
+Descrição livre é resumida por tamanho UTF-8/SHA-256; correlação segue o
+limite/alfabeto vigente do transporte IAM ou recebe UUID local. PATCH sem delta
+continua versionado e auditado. Sem endpoint novo, mudança de DTO público,
+permissão de manutenção ou perfil funcional. Log técnico só após commit.
+
+O teste de falha do logger reproduziu a tentativa de acessar `__qualname__`
+em `functools.partial` no tratamento robusto do Django. Callback substituído
+em Publicações e no serviço IAM de exclusão, com captura correta de cada item
+do lote. Duas asserções da regressão foram corrigidas para não confundir o
+INFO de cache com a emissão de exclusão do mesmo logger; falha de log não
+invalida a operação já confirmada nem sua evidência persistente.
+
+**826 testes aprovados** na regressão final, incluindo **118 dirigidos**,
+em `test_gpp_plataform`; não somar. A prova cobre concorrência real das visões,
+rollback de evento/resposta/SQL, negações IAM, ator forjado, seleção removida,
+no-op, legado, hash da descrição, correlação inválida, log pós-commit e
+imutabilidade ORM. Fonte externa simulada não se torna aceite operacional.
+Check, coerência/migrações e OpenAPI aprovados em leitura do banco de testes;
+SQL/plano reverso conferidos, sem execução de downgrade. OpenAPI mantém nove
+avisos de enums, sem erros. Flake8 de apps/common aprovado; sem revalidação
+global de cobertura, dependências ou CI neste incremento. Pylint dos arquivos
+envolvidos: 10,00/10.
+
+Migração aditiva `pub_institucional.0018` aplicada somente em testes;
+aplicação no principal depende de autorização específica, solicitada à parte.
+Sem fallback silencioso para manutenção sem evento. O inicializador continua
+fora desta fronteira e pode sobrescrever visões existentes; não usá-lo após a
+ativação da trilha antes da adequação própria. Código do comando não alterado,
+execução somente pelos testes existentes, não no principal. Consulta de eventos,
+escritores privilegiados e retenção operacional continuam pendentes. Ver o
+[contrato e evidências](../PUBLICACOES/AUDITORIA_VISOES_PUBLICACAO.md).
+
+## Vigésimo segundo incremento — inicializador de visões sem sobrescrita (11/12/2026)
+
+O teste inicial reproduziu o risco do `update_or_create`: uma visão do gestor
+inativa e personalizada teve nome, descrição, escopo, ativação e timestamp
+substituídos pelos padrões do seed. Corrigida apenas a inicialização editorial,
+sem refatorar ou ampliar o caminho legado de composição dos recursos IAM.
+
+`get_or_create` preserva integralmente visões existentes, inclusive seleção,
+autoria e versão. Cada ausente efetivamente criada recebe evento de inclusão
+na mesma transação, origem `INICIALIZACAO`, nome explícito
+`Sistema: semear_publicacoes` e ID de usuário nulo, sem criar usuário fictício.
+Log técnico pós-commit reutiliza o mecanismo anterior e identifica a origem.
+A saída do comando informa criadas/preservadas; não há opção de resetar a
+configuração do gestor, criar eventos retroativos ou usar ator de sistema via
+API. Edição HTTP posterior encadeia normalmente as versões auditadas.
+
+**837 testes aprovados em 106,09 s** na regressão ampliada, incluindo
+**75 dirigidos** de inicialização/auditoria/atomicidade/congelamento. Destes,
+12 pertencem à matriz do inicializador. Não somar contagens. Comando:
+
+```bash
+.venv/bin/python -m pytest -q -o addopts='' --reuse-db --tb=line \
+  --show-capture=no --no-cov --maxfail=3 \
+  apps/pub_institucional/tests apps/accounts/tests/test_exclusao_usuario.py \
+  apps/accounts/tests/test_decisao_interna_banco.py \
+  apps/accounts/tests/test_decisao_publicacoes_interna.py \
+  apps/accounts/tests/test_decisao_acoes_interna.py \
+  apps/carga_org_lot/test_permissoes_iam.py \
+  apps/acoes_pngi/tests/test_iam_remoto.py apps/core/tests common/tests
+```
+
+Banco exclusivo `test_gpp_plataform`, trava da suíte respeitada. A primeira
+tentativa no executor restrito falhou na conexão, antes das asserções; a
+repetição com acesso autorizado ao banco reproduziu o defeito e validou a
+correção. Duas conexões concorrentes reais foram usadas para a inicialização,
+confirmando a espera da segunda pela primeira com `pg_blocking_pids`, seguida
+de três visões/três eventos, sem duplicação. Falha Python/SQL após o segundo
+evento desfez também recursos IAM e callbacks da transação; falha do log não
+removeu eventos confirmados. Registros legados não receberam história fictícia.
+
+Django `check`, coerência de modelos e `migrate --check` aprovados em conexão
+somente leitura ao banco de testes; nenhuma migração adicional gerada.
+OpenAPI aprovado, com os nove avisos conhecidos de enums e zero erros.
+Flake8 de apps/common aprovado; Pylint dos quatro arquivos envolvidos 10,00/10.
+O recorte HTTP permanece sujeito à identidade IAM e aos controles anteriores.
+
+### Revalidação global após o incremento 22
+
+Suíte completa: **3.153 aprovados, dois skips opt-in e 20 avisos em
+1.202,94 s**. Cobertura de linhas/ramos **90,17%**, acima dos 80% do CI.
+Os avisos são `DeprecationWarning` de `fork()` em processo multithread
+nos ensaios existentes; não foram suprimidos nem tratados como falhas de
+domínio. Essa execução inclui a regressão proporcional acima, não se soma a
+ela e substitui apenas a medição local do código atual, não os gates operacionais.
+
+```bash
+COVERAGE_FILE=/tmp/gpp-inicializador-20261211-final.coverage \
+  .venv/bin/python -m pytest -q -o addopts='' --reuse-db --tb=line \
+  --show-capture=no --cov=apps --cov=common \
+  --cov-report=term:skip-covered --cov-fail-under=80 --maxfail=3
+```
+
+O arquivo de cobertura separado evita agregar os artefatos antigos do
+worktree. Pylint global de `apps`: **9,98/10**, com os apontamentos de
+complexidade/imports já existentes; quatro arquivos deste recorte: **10/10**.
+Flake8 de `apps common`, `pip check`, 156 links locais e `git diff --check`
+aprovados. A verificação dos nomes dos arquivos abertos não encontrou `.env`,
+backup, chave ou log entre eles; não equivale a uma nova varredura de conteúdo
+ou histórico com scanner de segredos. Auditoria de vulnerabilidades e scanners
+de segurança/CI remoto não foram reexecutados nesta entrega.
+
+Sem execução do seed ou aplicação da `0018` no principal, nova rota/payload,
+mudança de frontend, segredo, configuração operacional, ativação ou publicação
+Git. A migração pendente e os demais gates não são encerrados por esta prova.
+Ver o [contrato atualizado](../PUBLICACOES/AUDITORIA_VISOES_PUBLICACAO.md).
+
+## Implantação autorizada da auditoria de visões — 11/12/2026
+
+Autorizada e aplicada exclusivamente `pub_institucional.0018` em
+`gpp_plataform`, com backup completo custom de 1.339.617 bytes, catálogo
+validado e checksum reconferido. Mesma instância PostgreSQL 18.1 confirmada
+entre os clientes WSL/Windows, sem alterar rede ou `pg_hba.conf`.
+Trava/timeouts/plano exato preservaram a fronteira da operação autorizada.
+
+Plano global vazio, `check`/`migrate --check` aprovados; tabela de auditoria
+vazia, sem FKs, com os índices esperados. Contagens/hashes das 27 tabelas
+anteriores de Publicações preservados. Sem teste de negócio/seed no principal,
+restart, ativação de perfil, restauração ou rollback DDL. Este registro
+substitui apenas a pendência de implantação dos incrementos 21/22, sem apagar
+as evidências históricas; [detalhes e backup](../PUBLICACOES/AUDITORIA_VISOES_PUBLICACAO.md#9-aplicação-autorizada-da-0018--11122026).
+
+## Vigésimo terceiro incremento — inventário atual e guarda de mutações (11/12/2026)
+
+Reconciliado o universo do router: **81 combinações método/ação**, sendo
+58 Carga e 23 Publicações. As 80 do registro inicial são históricas; a inclusão
+em lote foi adicionada depois e já participava da matriz dinâmica de negativas.
+Não foi descoberta uma rota sem guarda IAM: a divergência era do inventário
+documental, não uma prova de autorização omitida no código.
+
+Criado [inventário executável de testes](../../apps/accounts/tests/test_inventario_mutacoes_dominios.py)
+com 16 grupos e métodos/ações explícitos, referências de teste, trilhas e
+limites. Testa igualdade com as rotas reais, guarda IAM e permissão técnica
+existente de cada operação. Detecta novas APIViews mutáveis fora do router;
+protege também a superfície pública contra mutação HTTP e dependência IAM.
+Não introduz acesso entre apps no runtime nem um novo autorizador.
+
+Calibrado com adição/remoção sintética e APIView POST não classificada: as
+três situações são reprovadas pela guarda. GET que inicializa preferência é
+exceção conhecida, explicitamente acompanhado; HEAD automático do DRF é
+normalizado para que uma leitura anterior não faça o teste depender da ordem.
+Referência de arquivo é conferida por existência/testes coletáveis, não aceita
+como prova suficiente de comportamento por simples presença.
+
+Rodada inicial **284 aprovações** (41 guardas/calibrações + 243 negativas).
+Revalidação final **414 aprovações em 28,68 s**, incluindo a inicial e
+produtores/trilha IAM, consumidores Carga/Ações, E-Flow/apresentação e API
+pública. Não somar. Banco exclusivo `test_gpp_plataform`, sob a trava da suíte;
+transporte e fontes externas substituídos, sem novo ensaio de rede/PRODEST.
+
+```bash
+.venv/bin/python -m pytest -q -o addopts='' --reuse-db --tb=line \
+  --show-capture=no --no-cov --maxfail=3 \
+  apps/accounts/tests/test_inventario_mutacoes_dominios.py \
+  apps/accounts/tests/test_mutacoes_dominios_iam.py \
+  apps/accounts/tests/test_trilha_decisoes_iam.py \
+  apps/accounts/tests/test_decisao_interna_banco.py \
+  apps/accounts/tests/test_decisao_publicacoes_interna.py \
+  apps/accounts/tests/test_decisao_acoes_interna.py \
+  apps/pub_institucional/tests/test_api_publica.py \
+  apps/pub_institucional/tests/test_permissoes_apresentacao.py \
+  apps/pub_institucional/tests/test_eflow.py \
+  apps/carga_org_lot/test_permissoes_iam.py \
+  apps/acoes_pngi/tests/test_iam_remoto.py
+```
+
+Pylint do novo teste **10/10**; Flake8 de apps/common, `git diff --check`
+e checks Django/modelos/migrações aprovados em leitura do banco de testes.
+Links locais dos seis documentos desta rodada: **164 verificados**, nenhum inexistente.
+Sem nova migração, alteração de fonte funcional, DTO ou regra de autorização.
+A suíte global anterior de 3.153/90,17% não foi reexecutada após essa adição
+de testes e não é promovida a nova medição de cobertura.
+
+A [matriz atual FEC-01](BACKEND_APPLICATION_ISOLATION_FEC01_MATRIX.md) separa
+referências consolidadas das lacunas reais: correlação/auditoria de negativas
+por objeto, escritores automáticos/privilegiados, início sem conclusão após
+falha contínua/queda e limites específicos de transições/concorrência. O
+aprendizado de cargos já é atômico com a resolução; sua trilha independente
+é o próximo escritor concreto a revisar, sem confundir isso com concluir lotação.
+Não se fecha FEC-01 por haver uma linha para cada rota.
+
+Aplicação da `0018` no principal pertence à autorização/registro anteriores;
+este incremento de testes não executou seed, manutenção de negócio, restart,
+ativação, provisionamento, frontend, commit ou push.
+
+## Vigésimo quarto incremento — trilha do aprendizado humano de cargos (11/12/2026)
+
+**PUB-011/PUB-022; FEC-01 parcial.** Revisado o escritor concreto
+`learn_position_resolution`, chamado pela resolução humana de críticas.
+Dois testes HTTP reproduziram a lacuna antes da correção: a resolução retornava
+200, mas nenhum evento independente descrevia as alterações no catálogo.
+
+Reutilizada a tabela de manutenção de Carga, sem novo modelo/migração ou
+signal: inclusão/confirmação de referência, vínculo global da variação e
+inclusão/reassociação/reativação de mapeamento por patriarca. Ações específicas
+`APRENDIZADO_INCLUSAO`/`APRENDIZADO_ALTERACAO` distinguem o escritor dos CRUDs.
+Snapshots seguem a allowlist existente, com ator autorizado e correlação HTTP
+validada; ausência/valor inválido gera um UUID compartilhado pelos eventos do
+mesmo aprendizado. Não copiar CPF, nome de servidor, cookie ou payload da linha.
+
+Referências/variações são recarregadas sob lock, com variações ordenadas por PK;
+mapeamentos existentes são bloqueados. Serviço possui transação aninhável,
+preservando a transação da resolução e rollback também na chamada direta.
+Falha de evento desfaz os efeitos locais; log técnico somente após commit.
+Criador original é preservado. Projeção inalterada não inventa manutenção;
+`ResolucaoValidacao` continua registrando a decisão e o estado das linhas.
+Critérios funcionais de memorização/sugestão e precedência global/local não
+foram alterados, nem foi concluída a funcionalidade de lotação.
+
+**Validação final: 873 aprovados em 186,23 s**, incluindo os **27 novos**
+cenários. Banco exclusivo `test_gpp_plataform`, respeitando a trava da suíte.
+Cobertura dirigida: três decisões humanas nos dois escopos, inclusão de
+referência, confirmação/reassociação/reativação, preservação de criador,
+correlação válida/inválida, objeto desatualizado, ausência de memorização e
+ausência de alteração efetiva, falhas Python/SQL após cada tipo de evento,
+rollback da resolução, chamada direta atômica e log pós-commit com redação.
+Duas disputas entre chamadas do serviço usam conexões PostgreSQL reais:
+segundo escritor observado aguardando `Lock` em `pg_stat_activity`; cadeia
+`segundo.antes == primeiro.depois` e autoria de ambos preservadas.
+Não equivalem a toda disputa entre CRUD, importação e resolução HTTP.
+
+```bash
+.venv/bin/python -m pytest -q -o addopts='' --reuse-db --tb=line \
+  --show-capture=no --no-cov --maxfail=3 \
+  apps/carga_org_lot/tests/test_auditoria_aprendizado_cargos.py \
+  apps/carga_org_lot/tests/test_atomicidade_revisao_lotacao.py \
+  apps/carga_org_lot/tests/test_cargos.py \
+  apps/carga_org_lot/tests/test_auditoria_manutencao.py \
+  apps/carga_org_lot/tests/test_atomicidade_catalogos_legados.py \
+  apps/carga_org_lot/tests/test_atomicidade_importacoes.py \
+  apps/carga_org_lot/tests/test_views_importacao_lotacao.py \
+  apps/carga_org_lot/tests/test_views_importacao_lotacao_validacao.py \
+  apps/carga_org_lot/tests/test_views_importacao_validacao.py \
+  apps/carga_org_lot/tests/test_views_consultas_lotacao.py \
+  apps/carga_org_lot/tests/test_atomicidade_cadastros_lotacao.py \
+  apps/accounts/tests/test_inventario_mutacoes_dominios.py \
+  apps/accounts/tests/test_mutacoes_dominios_iam.py
+```
+
+Na preparação, a injeção inicial da falha de auditoria na chamada direta
+interceptava `objects.create`, mas a gravação usa `using(...).create`.
+Corrigido o teste para interceptar o `save` efetivo, sem enfraquecer asserções.
+Uma tentativa de comando usou nome inexistente de arquivo de revisão e não
+executou testes; o comando acima é a rodada final efetivamente concluída.
+
+`check`, `makemigrations --check --dry-run` e `migrate --check` aprovados em
+conexão **somente leitura** ao banco de testes. OpenAPI validado: zero erros,
+nove avisos conhecidos de enums. Pylint dos arquivos alterados, exceto o
+resolvedor legado, **10/10**; incluindo `lotacao_review.py`, **9,97/10**, com
+três avisos de complexidade nesse resolvedor (locais/ramos/instruções), sem
+erros ou avisos novos no serviço de cargos/testes. Flake8 de apps/common,
+`pip check` e `git diff --check` aprovados. Links locais dos seis documentos
+revisados: **170 conferidos, nenhum inexistente**. Não houve nova medição
+global de cobertura nem auditoria atualizada de vulnerabilidades.
+
+IAM/transporte externo são substituídos nessa regressão; não houve chamada
+PRODEST, manutenção no banco principal, nova migração, provisionamento,
+reinício, ativação, frontend, commit ou push. Escritores de observação e
+classificação automática durante importação, ORM/admin/SQL, tentativas negadas
+por objeto e falha contínua mantêm os limites da
+[matriz FEC-01](BACKEND_APPLICATION_ISOLATION_FEC01_MATRIX.md).
+
+## Vigésimo quinto incremento — auditoria da observação de cargos na importação (11/12/2026)
+
+**PUB-011/PUB-022; FEC-01 parcial.** Classificado o escritor automático
+`analyze_imported_positions`: cria variações/referências observadas, registra
+ocorrências por importação, deriva contadores e classifica o vínculo/status.
+Os primeiros dois cenários HTTP reproduziram a ausência de eventos independentes
+antes da correção (zero eventos, em vez dos três esperados).
+
+Reutilizada a tabela de manutenção, sem migração ou nova relação entre schemas.
+Projeção de ocorrência acrescentada à allowlist: IDs lógicos, quantidade e
+localizações de aba/linha. Ações `IMPORTACAO_INCLUSAO`/`IMPORTACAO_ALTERACAO`
+distinguem observação de aprendizado humano, que mantém suas próprias ações.
+Referência observada nova continua `NOVO`; a trilha não a aprova automaticamente.
+Variação recebe snapshot anterior e final da análise, sem estados transitórios
+ou evento fictício quando a projeção não muda. Contadores continuam derivados
+das ocorrências, não são tratados como manutenção manual do catálogo.
+
+Análise tem transação aninhável e participa da transação já existente de upload/
+adição. Falha em qualquer evento desfaz arquivo, itens, catálogo e ocorrências;
+falha de resposta HTTP também foi exercitada. Autor vem dos dados auditáveis
+validados, nunca dos IDs de autor enviados pelo navegador. Correlação HTTP é
+encaminhada pelo serializer, com UUID local único por análise se inválida/ausente.
+Sem CPF, nome de servidor, cookie, arquivo ou linha integral nos snapshots/logs.
+Reanálise preserva criador e não duplica eventos quando não há mudança.
+
+Variações existentes são bloqueadas por PK e chaves novas processadas em ordem
+estável; aprendizado humano agora bloqueia variações antes de referências,
+compatibilizando a ordem desses escritores. Uma disputa real entre confirmação
+e reanálise comprova espera em `pg_stat_activity`, confirmação preservada e
+ausência de alteração automática fictícia. Não é prova universal contra deadlock
+com SQL privilegiado, todos os CRUDs ou toda combinação de imports concorrentes.
+
+Rodada dirigida: **46 aprovados em 16,62 s**, incluindo **19 novos** cenários.
+Inclui as 27 provas do aprendizado humano, agora filtrando seus eventos por
+origem, sem apagar/ignorar a evidência automática produzida pelas fixtures.
+Teste de retenção confirma evento sobrevivendo à remoção ORM da ocorrência;
+a API continua recusando DELETE de importação vinculada a conjunto com 400.
+O teste inicial de exclusão foi corrigido para preservar essa regra histórica,
+não para liberar uma exclusão de lotação.
+
+Regressão ampliada concluída: **963 aprovados em 214,61 s**, incluindo os 46
+dirigidos e as matrizes de importação/revisão, exclusão auditada, catálogos,
+fronteiras estáticas/dinâmicas entre domínios e inventário/negativas IAM dos
+dois domínios. Não somar às rodadas anteriores; não é nova cobertura global.
+
+```bash
+.venv/bin/python -m pytest -q -o addopts='' --reuse-db --tb=line \
+  --show-capture=no --no-cov --maxfail=3 \
+  apps/carga_org_lot/tests/test_auditoria_observacao_cargos.py \
+  apps/carga_org_lot/tests/test_auditoria_aprendizado_cargos.py \
+  apps/carga_org_lot/tests/test_atomicidade_revisao_lotacao.py \
+  apps/carga_org_lot/tests/test_cargos.py \
+  apps/carga_org_lot/tests/test_auditoria_manutencao.py \
+  apps/carga_org_lot/tests/test_atomicidade_catalogos_legados.py \
+  apps/carga_org_lot/tests/test_atomicidade_importacoes.py \
+  apps/carga_org_lot/tests/test_views_importacao_lotacao.py \
+  apps/carga_org_lot/tests/test_views_importacao_lotacao_validacao.py \
+  apps/carga_org_lot/tests/test_views_importacao_validacao.py \
+  apps/carga_org_lot/tests/test_views_consultas_lotacao.py \
+  apps/carga_org_lot/tests/test_atomicidade_cadastros_lotacao.py \
+  apps/carga_org_lot/tests/test_auditoria_exclusao_importacoes.py \
+  apps/accounts/tests/test_inventario_mutacoes_dominios.py \
+  apps/accounts/tests/test_mutacoes_dominios_iam.py \
+  apps/core/tests/test_fronteiras_dominio.py \
+  apps/core/tests/test_fronteiras_dinamicas.py
+```
+
+Banco exclusivo `test_gpp_plataform`; IAM e fontes externas substituídos.
+Checks finais em conexão somente leitura de testes: Django `check`, coerência
+dos modelos e `migrate --check` aprovados; OpenAPI com zero erros e nove avisos
+conhecidos de enums. Pylint de serviços/testes alterados **10/10**; incluindo o
+serializer legado de importações, **9,96/10**, com cinco avisos de tamanho/
+complexidade nesse módulo, sem erro. Flake8 apps/common, `pip check` e
+`git diff --check` aprovados; **176 links locais conferidos**, nenhum inexistente.
+Sem nova auditoria de vulnerabilidades/segredos, CI remoto ou cobertura global.
+Nenhuma operação de negócio no principal, chamada PRODEST, nova migração,
+provisionamento, reinício, ativação, frontend, commit ou push.
+Tentativas por objeto, falha contínua e gates operacionais conservam os limites
+da [matriz FEC-01](BACKEND_APPLICATION_ISOLATION_FEC01_MATRIX.md).
+
+## Vigésimo sexto incremento — contexto seguro das tentativas rejeitadas (11/12/2026)
+
+**PUB-011/PUB-022; FEC-01 parcial.** A revisão encontrou no handler DRF
+compartilhado a cópia de `request.path` e do texto livre de `PermissionDenied`.
+Dois testes reproduziram a exposição de valores sintéticos no log antes da
+correção. O handler agora emite contexto mínimo por allowlist, sem caminho,
+query, corpo, cookie, nome de pessoa ou texto da exceção.
+
+Mecanismo em `common` não importa modelos/serviços das apps e não consulta
+IAM ou banco para enriquecer uma negativa. Integração na mesma entrega em
+Carga, Publicações, Ações PNGI e Portal autenticado; API pública permanece
+sem sessão/IAM. Hook de objeto acompanha a busca/filtro normal do DRF:
+label/PK somente de modelo já carregado, antes da permissão por objeto.
+Objeto localizado **não** significa autorizado. Negação inicial mantém alvo
+indisponível, sem confirmar PK informado em corpo/URL nem fabricar usuário.
+
+Os três consumidores usam uma correlação validada por request, inclusive
+sem header, encaminhada ao IAM e reaproveitada no handler. Não muda o JSON
+interno v1, política, escopo, permissão, resposta pública ou envelope de erro.
+Mantidos os prefixos técnicos 401/403; `evento=API_TENTATIVA_REJEITADA` distingue
+sessão, acesso negado, CSRF e IAM indisponível. Exceção CSRF específica conserva
+a mensagem e o status HTTP, sem copiar sua causa livre ao log.
+
+**29 novos testes** cobrem redação, causa, ausência de identidade, correlação
+por request, metadados desconhecidos, zero consultas de enriquecimento,
+objeto negado localizado no ORM, projeção UUID, instância não persistida,
+falha de logger sem alterar a negativa e guardas/CSRF reais dos três domínios.
+Teste sintético de objeto não define nova política de propriedade para apps.
+Transporte IAM é substituído; não é um novo ensaio de falha em rede.
+
+Regressão principal: **614 aprovados em 36,96 s**, incluindo os 29 novos.
+Banco exclusivo `test_gpp_plataform`, sob a trava da suíte. Contém trilha IAM,
+81 mutações × negativas, consumidores, sessões/CSRF local, Portal, Ações PNGI,
+API pública e fronteiras entre apps; não equivale a cobertura global nova.
+
+```bash
+.venv/bin/python -m pytest -q -o addopts='' --reuse-db --tb=line \
+  --show-capture=no --no-cov --maxfail=3 \
+  common/tests/test_rastreabilidade_negativas.py \
+  common/tests/test_cliente_iam.py common/tests/test_mixins_coverage.py \
+  apps/accounts/tests/test_trilha_decisoes_iam.py \
+  apps/accounts/tests/test_mutacoes_dominios_iam.py \
+  apps/accounts/tests/test_inventario_mutacoes_dominios.py \
+  apps/accounts/tests/test_auth_security.py \
+  apps/accounts/tests/test_auth_session.py \
+  apps/accounts/tests/test_auth_aplicacoes.py \
+  apps/carga_org_lot/test_permissoes_iam.py \
+  apps/acoes_pngi/tests/test_iam_remoto.py \
+  apps/acoes_pngi/tests/test_views_coverage.py \
+  apps/portal/tests/test_views.py \
+  apps/pub_institucional/tests/test_api_publica.py \
+  apps/pub_institucional/tests/test_permissoes_apresentacao.py \
+  apps/core/tests/test_fronteiras_dominio.py \
+  apps/core/tests/test_fronteiras_dinamicas.py
+```
+
+Complemento positivo/rollback: **440 aprovados em 80,52 s**. Não somar às 614
+aprovações, pois há sobreposição (inclusive os 29 novos testes).
+
+```bash
+.venv/bin/python -m pytest -q -o addopts='' --reuse-db --tb=line \
+  --show-capture=no --no-cov --maxfail=3 \
+  apps/carga_org_lot/tests/test_auditoria_manutencao.py \
+  apps/carga_org_lot/tests/test_atomicidade_revisao_lotacao.py \
+  apps/carga_org_lot/tests/test_auditoria_aprendizado_cargos.py \
+  apps/pub_institucional/tests/test_auditoria_visoes.py \
+  apps/pub_institucional/tests/test_atomicidade_publicacoes.py \
+  apps/pub_institucional/tests/test_publicacoes.py \
+  common/tests/test_rastreabilidade_negativas.py
+```
+
+Não cria tabela/migração nem transforma log técnico em auditoria independente
+de todas as tentativas.
+Checks finais: Django `check`, `makemigrations --check --dry-run` e
+`migrate --check` aprovados em conexão somente leitura ao banco de testes.
+OpenAPI validado com zero erros e nove avisos conhecidos de enums. Pylint
+dos arquivos de código/testes envolvidos: **10/10**; Flake8 apps/common,
+`pip check` e `git diff --check` aprovados. **184 links locais conferidos**
+nos sete documentos desta rodada, nenhum inexistente. Sem nova suíte global,
+cobertura, auditoria de vulnerabilidades/segredos ou CI remoto.
+Persistência fora do rollback, retenção/consulta, perda de logs e cobertura
+pré-DRF continuam explícitas no
+[contrato e limites](BACKEND_RASTREABILIDADE_TENTATIVAS_HTTP.md).
+Sem manutenção no banco principal, chamada PRODEST, flags, credenciais,
+frontend, reinício/ativação, commit ou push.
+
+## Vigésimo sétimo incremento — journal JSON local por aplicação (14/12/2026)
+
+PUB-011/PUB-022, FEC-01. Revisados logger rotativo, projeção de negativas,
+auditorias transacionais e mecanismos locais de arquivos/locks antes de criar
+o [journal em common](BACKEND_JORNAL_LOCAL.md). JSON foi escolhido em vez de
+TXT/JSONL: um evento versionado por arquivo, publicação sem sobrescrita,
+diretórios privados por app e nenhuma dependência de ORM/IAM/Redis/Celery.
+Não houve movimento de regras para core ou mudança de autorização.
+
+O handler DRF usa o gravador síncrono; a interface async compartilha o mesmo
+adaptador e confirma após sincronização de conteúdo/diretório, com até dois
+threads e oito submissões pendentes por processo. Não há fire-and-forget ou
+sucesso por entrada na fila em RAM. Configuração vazia, sem ativação ou criação
+de diretório operacional. Falhas não mudam a negativa nem repetem mutação.
+
+Provas proporcionais finais: **666 aprovados em 40,61 s**, incluindo 48 novos testes
+de journal e quatro novos casos de integração/falha do adaptador, além dos
+testes existentes ampliados das três guardas reais. As 52 inclusões não são
+somadas às 666; não é nova suíte global/cobertura.
+
+```bash
+.venv/bin/python -m pytest -q -o addopts='' --reuse-db --tb=line \
+  --show-capture=no --no-cov --maxfail=3 \
+  common/tests/test_jornal_local.py \
+  common/tests/test_rastreabilidade_negativas.py \
+  common/tests/test_cliente_iam.py common/tests/test_mixins_coverage.py \
+  apps/accounts/tests/test_trilha_decisoes_iam.py \
+  apps/accounts/tests/test_mutacoes_dominios_iam.py \
+  apps/accounts/tests/test_inventario_mutacoes_dominios.py \
+  apps/accounts/tests/test_auth_security.py \
+  apps/accounts/tests/test_auth_session.py \
+  apps/accounts/tests/test_auth_aplicacoes.py \
+  apps/carga_org_lot/test_permissoes_iam.py \
+  apps/acoes_pngi/tests/test_iam_remoto.py \
+  apps/acoes_pngi/tests/test_views_coverage.py \
+  apps/portal/tests/test_views.py \
+  apps/pub_institucional/tests/test_api_publica.py \
+  apps/pub_institucional/tests/test_permissoes_apresentacao.py \
+  apps/core/tests/test_fronteiras_dominio.py \
+  apps/core/tests/test_fronteiras_dinamicas.py
+```
+
+Banco exclusivo `test_gpp_plataform`; filesystem descartável das fixtures.
+Cobertos: gravação sem consultas, sobrevivência a rollback SQL real, formatos
+e campos restritos, cópia imutável, permissões/symlinks, cotas incluindo órfãos,
+lock ocupado, escrita parcial/zero, falha de disco/logger/fsync e ausência de
+sobrescrita. Quatro processos independentes gravaram 32 JSONs completos.
+Um subprocesso interrompido por SIGKILL deixou somente pendente parcial;
+gravação seguinte preservou a evidência e funcionou. Não é ensaio de falta de
+energia no disco operacional ou de todos os pontos possíveis de interrupção.
+
+Executor async exercitado com saturação, loop responsivo, cancelamento em voo
+e confirmação após escrita. Não prova shutdown de todos os servidores ou
+broker; o mecanismo deliberadamente não usa broker. Guardas reais de Carga,
+Publicações e Ações conservaram `401/403/503` e correlação nos JSONs, usando
+transporte IAM simulado, não indisponibilidade de rede real. API pública e
+Portal participaram da regressão, sem nova dependência de autenticação pública.
+
+A primeira execução confinada não alcançou PostgreSQL; repetida com permissão
+de rede do executor. Depois corrigida marca de banco no teste de zero consultas;
+rodada dirigida passou com 73 casos antes da ampliação. A guarda dos checks
+também recusou conexão sem readonly efetivo: `PGOPTIONS` não prevalecia sobre
+`OPTIONS.options` do projeto. Repetidos com readonly explícito somente na
+configuração em memória do processo de verificação, nunca no settings salvo.
+
+Checks Django, `makemigrations --check --dry-run`, `migrate --check` e OpenAPI
+aprovados em conexão somente leitura de `test_gpp_plataform`; zero erros e
+nove avisos conhecidos de enums no schema. Pylint dos cinco arquivos de
+código/testes envolvidos: **10/10**. Flake8 apps/common e base settings,
+`pip check` e `git diff --check` aprovados. **190 links locais conferidos** nos
+sete documentos afetados, nenhum inexistente. Flake8 ausente na .venv foi usado
+em ambiente temporário isolado, sem mudar dependências do projeto.
+
+Sem migração nova, manutenção no principal, credencial/.env, chamada PRODEST,
+frontend, flags ativas, restart, commit/push ou Monitor. Retenção, consulta,
+procedimento de recuperação/alerta, ativação e captura pré-DRF permanecem
+pendentes; arquivos locais não são WORM, backup institucional ou gate concluído.
+
+### Revalidação antes da publicação Git autorizada — 14/12/2026
+
+Revisados os 64 arquivos acumulados dos incrementos: exclusão lógica IAM,
+visões/auditoria, cargos/importações, rastreabilidade e journal, sem artefatos
+de runtime, `.env`, logs, backups ou arquivos do frontend. Branch remota
+confirmada ancestral da local por fetch; sem reescrita de histórico.
+
+Regressão proporcional ampliada: **915 aprovados em 96,38 s**, incluindo as
+suítes do incremento 27 e de exclusão lógica, aprendizado/observação de cargos,
+atomicidade de importação/revisão e visões, concorrência editorial,
+inicialização e coleta mensal. Não somar às 666 anteriores; não substitui
+suíte global/cobertura, CI, integração externa ou aceite operacional.
+
+Checks/modelos/plano de migração e OpenAPI repetidos em conexão somente leitura
+de `test_gpp_plataform`, aprovados com os nove avisos conhecidos de enums.
+Flake8 apps/common/base settings aprovado; Pylint das 47 fontes alteradas/novas
+com **9,99/10**, atendendo ao limiar configurado, com dez avisos de
+complexidade/tamanho nos módulos legados. `git diff --check` aprovado.
+
+Scanner local detect-secrets 1.5.0, sem verificação em rede, examinou os 64
+arquivos completos: três candidatos classificados como senha de fixture,
+descrição textual OpenAPI preexistente e exemplo de senha da documentação.
+Sem segredo operacional novo identificado; isso não é varredura de todo o
+histórico, Gitleaks/CI ou auditoria de vulnerabilidades. Scanner/ferramentas
+foram usados em ambiente temporário, sem alterar dependências do projeto.
+
+Publicação autorizada somente da branch de trabalho, sem PR/merge/tag/release,
+ativação, frontend, migração adicional ou manutenção no principal.
+
 ## Pendências e interpretação
 
 - Percorrer os demais endpoints mutáveis, classificando sucesso, validação,
@@ -1710,9 +2486,11 @@ de log do Git. Sem commit/push nesta rodada.
   Publicações, sem modificar o autorizador/contrato IAM compartilhado. Isso
   não certifica todas as mutações de Carga ou cobertura irrestrita dos domínios;
   completar a matriz dos demais recursos, sem promover testes antigos a nova prova.
-- Em visões editoriais, a base auditável guarda criador/última alteração, não
-  um histórico completo append-only de cada mudança/remoção de seleção. Projetar
-  essa retenção em incremento próprio, sem antecipar migração no gate atual.
+- Em visões editoriais, os incrementos 21/22 implementam a trilha de
+  POST/PATCH e a inclusão inicial auditada, sem sobrescrever existentes.
+  Não recriam versões anteriores, não cobrem SQL privilegiado e não resolvem
+  retenção institucional. Implantação e escritores restantes
+  precisam do tratamento próprio antes de fechar FEC-01/FEC-06.
 - O sexto incremento acrescenta evidência de negativa/sessão inválida/falha no
   produtor IAM e do mapeamento HTTP de Carga/Publicações. Isso não completa a
   trilha de cada tentativa por objeto nem as negativas locais/CSRF. Preservar
@@ -1725,5 +2503,7 @@ de log do Git. Sem commit/push nesta rodada.
   coberta por regras compartilhadas, sem ser usada como modelo; sua lacuna
   de exclusões não foi resolvida aqui.
 
-Banco operacional, credenciais, `.env`, frontend e serviços em uso permanecem
-inalterados. Não houve ativação, push, tag ou release neste incremento.
+Neste incremento 22, banco operacional, credenciais, `.env`, frontend e
+serviços em uso permaneceram inalterados. A aplicação autorizada de Accounts
+no incremento 21 está registrada acima e não é anulada por esse limite.
+Não houve ativação, push, tag ou release nesta entrega.

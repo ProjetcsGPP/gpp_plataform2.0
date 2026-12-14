@@ -1,6 +1,7 @@
 """Seed idempotente dos recursos funcionais de Publicações Institucionais."""
 
 from dataclasses import dataclass
+from uuid import uuid4
 
 from django.contrib.auth.models import Group, Permission
 from django.db import transaction
@@ -10,6 +11,9 @@ from apps.accounts.models import (Aplicacao, Capability, Menu, Role,
 from apps.pub_institucional.models import (
     ConfiguracaoVisaoPublicacao, EscopoVisaoPublicacao,
     FonteVisaoPublicacao, PerfilCalculoEflow)
+from apps.pub_institucional.services.auditoria_visoes import (
+    NOME_SISTEMA_INICIALIZACAO, registrar_inclusao_inicial_visao,
+)
 
 
 @dataclass(frozen=True)
@@ -245,6 +249,26 @@ VISOES_INICIAIS_PUBLICACAO = (
 
 
 @transaction.atomic
+def _semear_visoes_iniciais_publicacoes() -> int:
+    """Cria somente ausentes; não reconcilia configuração editorial do gestor."""
+    criadas = 0
+    correlacao = uuid4().hex
+    for definicao in VISOES_INICIAIS_PUBLICACAO:
+        configuracao, criada = ConfiguracaoVisaoPublicacao.objects.get_or_create(
+            codigo=definicao["codigo"],
+            defaults={
+                **definicao, "ativa": True,
+                "criado_por_nome": NOME_SISTEMA_INICIALIZACAO,
+                "atualizado_por_nome": NOME_SISTEMA_INICIALIZACAO,
+            },
+        )
+        if criada:
+            registrar_inclusao_inicial_visao(configuracao=configuracao, correlacao=correlacao)
+            criadas += 1
+    return criadas
+
+
+@transaction.atomic
 def semear_recursos_funcionais_publicacoes() -> dict[str, int]:
     """Cria ou reconcilia o contrato IAM inicial sem ativar produção."""
 
@@ -346,11 +370,7 @@ def semear_recursos_funcionais_publicacoes() -> dict[str, int]:
     if permissoes_novas:
         perfil.group.permissions.add(*permissoes_novas)
 
-    for definicao in VISOES_INICIAIS_PUBLICACAO:
-        ConfiguracaoVisaoPublicacao.objects.update_or_create(
-            codigo=definicao["codigo"],
-            defaults={**definicao, "ativa": True},
-        )
+    visoes_criadas = _semear_visoes_iniciais_publicacoes()
 
     return {
         "aplicacao_criada": int(criada),
@@ -359,4 +379,6 @@ def semear_recursos_funcionais_publicacoes() -> dict[str, int]:
         "menus": len(MENUS_PUBLICACOES),
         "permissoes": len(PERMISSOES_GESTOR_PUBLICACOES),
         "visoes_publicacao": len(VISOES_INICIAIS_PUBLICACAO),
+        "visoes_criadas": visoes_criadas,
+        "visoes_preservadas": len(VISOES_INICIAIS_PUBLICACAO) - visoes_criadas,
     }

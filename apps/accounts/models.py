@@ -20,8 +20,11 @@ FIX: Aplicacao.save() normaliza codigointerno para maiúsculas antes de persisti
 """
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
+
+from common.models import ModeloAuditavel
 
 
 def get_default_status_usuario():
@@ -199,6 +202,11 @@ class UserProfile(models.Model):
     # Campo de escopo para proteção IDOR — filtrado em SecureQuerysetMixin
     orgao = models.CharField(max_length=100, blank=True, null=True, db_column="orgao")
 
+    excluido = models.BooleanField(default=False, editable=False)
+    data_exclusao = models.DateTimeField(null=True, blank=True, editable=False)
+    excluido_por_id = models.BigIntegerField(null=True, blank=True, editable=False)
+    excluido_por_nome = models.CharField(max_length=200, blank=True, default="", editable=False)
+
     # Auditoria
     idusuariocriacao = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -226,9 +234,65 @@ class UserProfile(models.Model):
         managed = True
         verbose_name = "User Profile"
         verbose_name_plural = "User Profiles"
+        constraints = [models.CheckConstraint(
+            condition=(
+                models.Q(excluido=False, data_exclusao__isnull=True,
+                         excluido_por_id__isnull=True, excluido_por_nome="")
+                | (models.Q(excluido=True, data_exclusao__isnull=False,
+                            excluido_por_id__isnull=False) & ~models.Q(excluido_por_nome=""))
+            ),
+            name="usuario_exclusao_com_auditoria",
+        )]
 
     def __str__(self):
         return f"Profile de {self.user.username} ({self.user.email})"
+
+
+class ConsultaAuditoriaUsuario(models.QuerySet):
+    """A trilha suporta somente inserção; SQL privilegiado exige proteção própria."""
+
+    def update(self, **kwargs):
+        raise ValidationError("A auditoria de usuário não pode ser alterada.")
+
+    def delete(self):
+        raise ValidationError("A auditoria de usuário não pode ser excluída.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise ValidationError("A auditoria de usuário não pode ser alterada.")
+
+    def bulk_create(self, objs, **kwargs):
+        if kwargs.get("update_conflicts") or kwargs.get("ignore_conflicts"):
+            raise ValidationError("Conflitos de auditoria não podem ser sobrescritos ou ignorados.")
+        return super().bulk_create(objs, **kwargs)
+
+
+class EventoAuditoriaUsuario(ModeloAuditavel):
+    """Evidência independente, sem FK para o usuário afetado ou para seu autor."""
+
+    objects = ConsultaAuditoriaUsuario.as_manager()
+    usuario_id = models.BigIntegerField(db_index=True)
+    acao = models.CharField(max_length=32, default="EXCLUSAO_LOGICA", editable=False)
+    origem = models.CharField(max_length=32)
+    antes = models.JSONField()
+    depois = models.JSONField()
+    sessoes_revogadas = models.PositiveIntegerField()
+    correlacao = models.UUIDField()
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding or kwargs.get("force_update"):
+            raise ValidationError("A auditoria de usuário não pode ser alterada.")
+        kwargs["force_insert"] = True
+        return super().save(*args, **kwargs)
+
+    def delete(self, using=None, keep_parents=False):
+        raise ValidationError("A auditoria de usuário não pode ser excluída.")
+
+    class Meta:
+        db_table = "accounts_evento_auditoria_usuario"
+        ordering = ("criado_em", "id")
+        default_permissions = ("view",)
+        base_manager_name = "objects"
+        default_manager_name = "objects"
 
 
 # =====================

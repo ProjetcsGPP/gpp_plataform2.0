@@ -511,6 +511,8 @@ def adicionar_secao(
             "ORDEM_SECAO_OCUPADA",
             "Já existe uma seção nesta ordem na publicação.",
         )
+    # O chamador pode ter lido a visão antes de aguardar o lock da publicação.
+    configuracao = ConfiguracaoVisaoPublicacao.objects.select_for_update().get(pk=configuracao.pk)
     if not configuracao.ativa:
         raise ErroPublicacao("VISAO_INATIVA", "A visão selecionada está inativa.")
     if configuracao.fonte == FonteVisaoPublicacao.EDOCS:
@@ -896,7 +898,7 @@ def recalcular_publicacao(publicacao: Publicacao, *, ator):
         )
     secoes = list(
         publicacao.secoes.select_related(
-            "configuracao_visao", "coleta_edocs", "coleta_eflow"
+            "coleta_edocs", "coleta_eflow"
         )
     )
     if not secoes:
@@ -904,6 +906,22 @@ def recalcular_publicacao(publicacao: Publicacao, *, ator):
             "PUBLICACAO_SEM_SECOES",
             "Inclua ao menos uma seção antes de calcular.",
         )
+    # Publicação primeiro; todas as visões em ordem estável, antes de ler suas
+    # seleções. Locks por ordem de seção poderiam formar ciclos entre publicações.
+    # Não incluir os joins anuláveis das coletas na consulta bloqueada.
+    configuracoes = {
+        configuracao.pk: configuracao
+        for configuracao in ConfiguracaoVisaoPublicacao.objects.filter(
+            pk__in={secao.configuracao_visao_id for secao in secoes},
+        ).order_by("pk").select_for_update()
+    }
+    for secao in secoes:
+        secao.configuracao_visao = configuracoes[secao.configuracao_visao_id]
+        if secao.fonte != secao.configuracao_visao.fonte:
+            raise ErroPublicacao(
+                "FONTE_VISAO_DIVERGENTE",
+                "A fonte da visão mudou. Remova a seção e associe uma visão compatível antes de recalcular.",
+            )
     anterior = publicacao.situacao
     publicacao.situacao = SituacaoPublicacao.EM_VALIDACAO
     publicacao.save(update_fields=("situacao", "atualizado_em"))

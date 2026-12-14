@@ -8,7 +8,7 @@ from django.conf import settings
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiParameter, extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, ValidationError
@@ -81,6 +81,8 @@ from apps.pub_institucional.services.edocs_mensal import (
     ErroColetaMensalEdocs, obter_totais_historicos_edocs,
     obter_totais_resultados_mensais_edocs, reencaminhar_coleta_mensal_edocs,
     solicitar_coleta_mensal_edocs)
+from apps.pub_institucional.services.auditoria_visoes import (
+    fotografar_visao, registrar_evento_visao)
 from apps.pub_institucional.services.eflow import (
     AtorAuditoriaEflow, ErroValidacaoEflow, alterar_preferencia_exibicao_eflow,
     importar_csv_eflow, obter_preferencia_exibicao_eflow)
@@ -98,6 +100,7 @@ from apps.pub_institucional.services.publicacoes import (
     AtorAuditoriaPublicacao, ErroPublicacao, adicionar_secao, criar_publicacao,
     iniciar_substituicao, publicar_publicacao, reabrir_publicacao,
     recalcular_publicacao, remover_secao, revogar_publicacao)
+from common.mixins import MixinRastreabilidadeObjeto, MutacaoAtomicaMixin
 from common.services.ibge import (ErroIbge, listar_estados_ibge,
                                   listar_municipios_ibge)
 
@@ -147,10 +150,11 @@ class ConflitoPublicacao(APIException):
         )
 
 
-class MixinPermissaoPorAcao:
+class MixinPermissaoPorAcao(MixinRastreabilidadeObjeto):
     """Compõe a guarda e a apresentação da API administrativa de Publicações."""
 
     permission_classes = [CanPermissionPublicacoes, IsAuthenticated]
+    codigo_aplicacao_auditoria = "PUB_INSTITUCIONAL"
     mapa_permissoes: dict[str, str] = {}
     permissoes_apresentacao: tuple[str, ...] = ()
 
@@ -1280,6 +1284,7 @@ class VisaoEventoAuditoriaEflow(
 @extend_schema(tags=["7 - Publicações Institucionais"])
 class VisaoConfiguracaoVisaoPublicacao(
     MixinPermissaoPorAcao,
+    MutacaoAtomicaMixin,
     viewsets.ModelViewSet,
 ):
     """Mantém filtros editoriais reutilizáveis e versionados."""
@@ -1298,6 +1303,15 @@ class VisaoConfiguracaoVisaoPublicacao(
         "partial_update": "configurar_visao_publicacao",
     }
 
+    def get_queryset(self):
+        consulta = super().get_queryset()
+        if self.action == "partial_update":
+            # O mixin mantém o lock desde a leitura, antes da validação do
+            # escopo/seleção, até compor a resposta. Ler apenas em perform_update
+            # permitiria validar e salvar uma instância obsoleta entre gestores.
+            consulta = consulta.select_for_update()
+        return consulta
+
     def _auditoria(self):
         ator = _ator_publicacao_do_usuario(self.request.user)
         return {
@@ -1311,12 +1325,17 @@ class VisaoConfiguracaoVisaoPublicacao(
     def perform_create(self, serializer):
         objeto = serializer.save(**self._auditoria())
         objeto.selecoes_patriarcas.update(**self._auditoria())
+        registrar_evento_visao(
+            configuracao=objeto, antes=None, ator=_ator_publicacao_do_usuario(self.request.user),
+            correlacao=self.request.headers.get("X-Correlation-ID"),
+        )
 
     @transaction.atomic
     def perform_update(self, serializer):
         objeto = serializer.instance
         if not objeto.ativa and "ativa" not in serializer.validated_data:
             raise ValidationError({"ativa": "A visão inativa não pode ser alterada."})
+        antes = fotografar_visao(objeto)
         selecoes_anteriores = list(objeto.selecoes_patriarcas.values_list("pk", flat=True))
         auditoria = self._auditoria()
         auditoria.pop("criado_por_id")
@@ -1328,6 +1347,10 @@ class VisaoConfiguracaoVisaoPublicacao(
         )
         objeto.selecoes_patriarcas.filter(pk__in=selecoes_anteriores).update(
             atualizado_em=objeto.atualizado_em, **auditoria,
+        )
+        registrar_evento_visao(
+            configuracao=objeto, antes=antes, ator=_ator_publicacao_do_usuario(self.request.user),
+            correlacao=self.request.headers.get("X-Correlation-ID"),
         )
 
 
@@ -1436,7 +1459,32 @@ class VisaoPublicacao(MixinPermissaoPorAcao, viewsets.ReadOnlyModelViewSet):
         publicacao.refresh_from_db()
         return Response(self.get_serializer(publicacao).data)
 
-    @extend_schema(request=None, responses=SerializadorPublicacao)
+    @extend_schema(
+        request=None,
+        responses={
+            status.HTTP_200_OK: SerializadorPublicacao,
+            status.HTTP_409_CONFLICT: OpenApiResponse(
+                response={
+                    "type": "object",
+                    "required": ["success", "status_code", "errors"],
+                    "properties": {
+                        "success": {"type": "boolean", "enum": [False]},
+                        "status_code": {"type": "integer", "enum": [409]},
+                        "errors": {
+                            "type": "object", "required": ["codigo", "detalhe"],
+                            "properties": {
+                                "codigo": {"type": "string"}, "detalhe": {"type": "string"},
+                            },
+                        },
+                    },
+                },
+                description=(
+                    "Conflito editorial, incluindo FONTE_VISAO_DIVERGENTE. "
+                    "O estado anterior é preservado; não repetir automaticamente."
+                ),
+            ),
+        },
+    )
     @action(detail=True, methods=["post"])
     def recalcular(self, request, pk=None):
         try:

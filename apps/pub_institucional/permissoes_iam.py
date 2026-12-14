@@ -8,6 +8,7 @@ from rest_framework.exceptions import APIException
 from apps.accounts.services.authorization_service import AuthorizationService
 from apps.core.permissions import CanPermission
 from common.authentication import enforce_csrf
+from common.services.rastreabilidade_acesso import obter_correlacao_requisicao
 from common.services.cliente_iam import (
     IAMIndisponivel, PermissaoIAMNegada, SessaoIAMInvalida,
     decidir_acesso_remoto,
@@ -53,7 +54,7 @@ def _consultar(request, permissao):
             credenciais={COOKIE_PUBLICACOES: valor_cookie},
             nome_cookie=COOKIE_PUBLICACOES,
             permissao=permissao,
-            correlacao=request.headers.get("X-Correlation-ID"),
+            correlacao=obter_correlacao_requisicao(request),
         )
     except SessaoIAMInvalida as exc:
         raise SessaoPublicacoesInvalida() from exc

@@ -7,6 +7,7 @@ from rest_framework.exceptions import APIException
 
 from apps.core.permissions import CanPermission
 from common.authentication import enforce_csrf
+from common.services.rastreabilidade_acesso import obter_correlacao_requisicao
 from common.services.cliente_iam import (
     IAMIndisponivel,
     PermissaoIAMNegada,
@@ -70,7 +71,7 @@ class CanPermissionAcoes(CanPermission):
                 credenciais={COOKIE_ACOES: valor_cookie},
                 nome_cookie=COOKIE_ACOES,
                 permissao=permissao,
-                correlacao=request.headers.get("X-Correlation-ID"),
+                correlacao=obter_correlacao_requisicao(request),
             )
         except SessaoIAMInvalida as exc:
             raise SessaoAcoesInvalida() from exc

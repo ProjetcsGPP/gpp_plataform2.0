@@ -106,6 +106,14 @@ limites na [matriz E5](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md).
 
 ## Habilitação e limites
 
+**Complemento em 11/12/2026:** consumidores HTTP Carga/Publicações/Ações usam
+uma correlação validada por request também no handler de erro, sem mudar este
+JSON v1. O contexto do objeto pertence à aplicação e só entra no log quando
+o backend já o localizou; uma negativa inicial não causa consulta extra ou
+confirma PK da URL. Causas IAM, sessão, permissão e CSRF permanecem distintas.
+Ver [trilha técnica e limites de persistência](BACKEND_RASTREABILIDADE_TENTATIVAS_HTTP.md).
+Não transformar log em autorização ou manutenção de domínio bem-sucedida.
+
 - `GPP_IAM_DECISOES_INTERNAS_ATIVAS` inicia em `false`. Sem essa flag ou com
   `GPP_IAM_TOKEN_SERVICO_CARGA` fora de 32–256 caracteres, a rota responde `404`.
 - `GPP_CARGA_IAM_URL` configura o cliente, sem valor padrão. O cliente aceita

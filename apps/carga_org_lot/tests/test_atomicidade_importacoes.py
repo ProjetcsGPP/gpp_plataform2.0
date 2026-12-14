@@ -23,7 +23,7 @@ def _estado():
             for modelo in apps.get_app_config("carga_org_lot").get_models()}
 
 
-def _executar(settings, acao, dados=None, *, pk=None, metodo="post", multipart=True, ator=None):
+def _executar(settings, acao, dados=None, *, pk=None, metodo="post", multipart=True, ator=None, correlacao=None):
     settings.CARGA_IAM_IDENTIDADE_HTTP_REMOTA_ATIVA = True
     caminho = "/api/carga-org-lot/importacoes/"
     if pk is not None:
@@ -35,6 +35,8 @@ def _executar(settings, acao, dados=None, *, pk=None, metodo="post", multipart=T
         caminho, dados or {}, format="multipart" if multipart else "json",
     )
     request.COOKIES["gpp_session_CARGA_ORG_LOT"] = "sessao-sintetica"
+    if correlacao is not None:
+        request.META["HTTP_X_CORRELATION_ID"] = correlacao
     with patch("apps.carga_org_lot.permissoes_iam.decidir_acesso_remoto", return_value=ator or DECISAO) as decidir:
         resposta = ImportacaoPlanilhaViewSet.as_view({metodo: acao})(request, **({"pk": pk} if pk else {}))
     assert decidir.call_count == 1

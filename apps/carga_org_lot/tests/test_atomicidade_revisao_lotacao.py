@@ -35,7 +35,7 @@ def critica(settings, patriarca, tipo_organograma, tipo_lotacao, status_novo):
     return importacao.relatorio_validacao.casos.get(strcodigo="nome_servidor_ausente")
 
 
-def _postar(settings, caso, dados, *, incorporar=False):
+def _postar(settings, caso, dados, *, incorporar=False, correlacao=None):
     settings.CARGA_IAM_IDENTIDADE_HTTP_REMOTA_ATIVA = True
     if incorporar:
         objeto = caso.idrelatoriovalidacao.idimportacaoplanilha
@@ -46,6 +46,8 @@ def _postar(settings, caso, dados, *, incorporar=False):
         caminho = f"/api/carga-org-lot/casos-validacao-importacao/{caso.pk}/resolver/"
         visao, acao, ator = CasoValidacaoImportacaoViewSet, "resolver", 700003
     request = APIRequestFactory().post(caminho, dados, format="json")
+    if correlacao is not None:
+        request.META["HTTP_X_CORRELATION_ID"] = correlacao
     request.COOKIES["gpp_session_CARGA_ORG_LOT"] = "sessao-sintetica"
     with patch("apps.carga_org_lot.permissoes_iam.decidir_acesso_remoto",
                return_value={"usuario_id": ator, "usuario_nome": f"Gestor {ator}"}):

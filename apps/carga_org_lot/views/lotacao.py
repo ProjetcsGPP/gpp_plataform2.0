@@ -415,6 +415,7 @@ class CasoValidacaoImportacaoViewSet(
             changes=request_serializer.validated_data["alteracoes"],
             position_scope=request_serializer.validated_data["escopo_cargo"],
             remember_position=request_serializer.validated_data["memorizar_cargo"],
+            correlacao=request.headers.get("X-Correlation-ID"),
         )
         return Response(self.get_serializer(case).data)
 

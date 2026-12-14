@@ -7,7 +7,21 @@ import logging
 
 from django.db import transaction
 
+from common.services.rastreabilidade_acesso import identificar_objeto_localizado
+
 security_logger = logging.getLogger("gpp.security")
+
+
+class MixinRastreabilidadeObjeto:
+    """Identifica o objeto localizado, sem afirmar que foi autorizado.
+
+    Usa o hook normal de objeto do DRF, após filtro/busca e antes da permissão
+    de objeto. Não busca registros adicionais nem altera a decisão existente.
+    """
+
+    def check_object_permissions(self, request, obj):
+        self._objeto_localizado_auditoria = identificar_objeto_localizado(obj)
+        return super().check_object_permissions(request, obj)
 
 
 class MutacaoAtomicaMixin:

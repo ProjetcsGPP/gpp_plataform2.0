@@ -4,6 +4,10 @@
 > **Última atualização:** 2026-10-23
 > **Referência de arquitetura:** [`docs/PERMISSIONS_ARCHITECTURE.md`](./PERMISSIONS_ARCHITECTURE.md)
 
+**Complemento de 11/12/2026:** seção 4.3 atualizada para os metadados de
+exclusão lógica somente leitura. O cabeçalho original permanece histórico;
+este complemento não declara revalidação integral das demais seções.
+
 Este documento descreve o contrato de requisição/resposta dos endpoints do módulo `accounts`. Cobre autenticação, perfil do usuário, roles, permissões individuais e overrides.
 
 ---
@@ -422,13 +426,24 @@ Leitura e atualização parcial de `UserProfile`.
   "classificacao_usuario": 2,
   "orgao":                "SESP",
   "datacriacao":          "2025-01-10T08:00:00Z",
-  "data_alteracao":       "2026-03-15T14:30:00Z"
+  "data_alteracao":       "2026-03-15T14:30:00Z",
+  "excluido":             false,
+  "data_exclusao":        null,
+  "excluido_por_id":      null,
+  "excluido_por_nome":    ""
 }
 ```
 
 #### PATCH — 200 OK
 
 Retorna a representação atualizada com os mesmos campos do GET.
+
+`excluido`, `data_exclusao`, `excluido_por_id` e `excluido_por_nome` são
+somente leitura. O PATCH não exclui nem restaura usuários. A exclusão lógica
+é feita pelo Admin de Usuários ou serviço interno, com permissão global
+`auth.delete_user`, revogação de sessões e evento persistente na mesma
+transação. Não foi criado endpoint REST de exclusão. Ver o
+[contrato de exclusão lógica auditada](SHARED/BACKEND_IAM_EXCLUSAO_LOGICA_USUARIO.md).
 
 **Restrições de autorização:**
 - `classificacao_usuario` — apenas PORTAL_ADMIN pode alterar.

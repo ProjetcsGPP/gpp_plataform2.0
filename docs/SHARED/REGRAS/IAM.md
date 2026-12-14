@@ -17,6 +17,10 @@
 - Uma mudança compartilhada deve verificar os consumidores de Carga,
   Publicações e Ações PNGI na mesma entrega; incluir Portal autenticado quando
   afetado. A API pública não deve adquirir dependência de IAM.
+- A exclusão de usuário é lógica, transacional e auditada pelo serviço IAM;
+  mantém vínculos e revoga sessões. Conta inativa não autoriza operações.
+  Observar o [contrato de exclusão](../BACKEND_IAM_EXCLUSAO_LOGICA_USUARIO.md),
+  sem transformar desativação simples em exclusão nem criar exclusão física.
 
 ## Falhas e atividades em andamento
 

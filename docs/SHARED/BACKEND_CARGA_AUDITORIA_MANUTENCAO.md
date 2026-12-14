@@ -40,6 +40,7 @@ transporte ou serviço de auditoria central paralelo.
 | Cargo de referência | Identificador, nome/chave, descrição, status, origem e flag ativo. |
 | Variação | Identificador, descrição/chave, status e ID lógico do cargo; contadores automáticos não são reproduzidos como manutenção manual. |
 | Mapeamento | Identificador e IDs lógicos de patriarca, variação e cargo, mais flag ativo. |
+| Ocorrência de cargo (importação) | Identificador e IDs lógicos de patriarca, variação e importação; quantidade e localizações (aba/linha), sem dados da pessoa. |
 | Carga legada | Identificador e IDs de tipo/status, mais `possui_token`; nunca valor/hash do token. Alteração de credencial registra somente o nome `strtoken` em `campos_alterados`. |
 | Histórico legado | Identificador e IDs de carga/status; mensagem livre é substituída por tamanho UTF-8 e SHA-256, não seu texto. |
 
@@ -126,15 +127,80 @@ revertida. Não executar SQL de DROP nem contornar o guard para conseguir
 rollback. Preservação/exportação e qualquer remoção excepcional precisam de
 procedimento e autorização próprios; não existe expurgo automático.
 
+## Ampliação em 11/12/2026 — aprendizado de cargos
+
+O incremento 24 amplia a trilha existente para `learn_position_resolution`,
+chamado pela resolução humana de uma crítica de cargo. Não altera os critérios
+de sugestão, confirmação, memorização ou precedência local/global de lotação.
+
+- Inclusão de referência/mapeamento: ação `APRENDIZADO_INCLUSAO`.
+- Confirmação da referência, vínculo global da variação e reassociação/reativação
+  do mapeamento local: `APRENDIZADO_ALTERACAO`, somente quando a projeção muda.
+- Mesma allowlist, identidade autorizada e tabela independente dos CRUDs,
+  sem copiar CPF, nome de servidor, justificativa ou payload integral da linha.
+- Correlação HTTP é encaminhada ao serviço; ausente/inválida gera um UUID
+  local único para os eventos desse aprendizado. Não presume propagação remota.
+- A resolução continua em `ResolucaoValidacao`, vinculada ao caso e às linhas.
+  Uma decisão sem mudança no catálogo não inventa evento de manutenção, mas
+  conserva esse registro de resolução. Criador original não é sobrescrito.
+- Referência e variações são recarregadas sob lock; variações seguem ordem de
+  PK, sem joins anuláveis. Mapeamento existente também é bloqueado. O serviço
+  tem transação própria aninhável: falha de auditoria desfaz aprendizado e,
+  no fluxo normal, também a resolução. Logs só saem após commit.
+
+Prova proporcional: **873 testes aprovados**, incluindo **27 novos** cenários
+e duas disputas reais entre chamadas do serviço (global e por patriarca), com
+espera observada em `pg_stat_activity` e cadeia `segundo.antes == primeiro.depois`.
+Não é prova de toda concorrência entre importação, CRUD e resolução HTTP.
+Banco exclusivo `test_gpp_plataform`, IAM/transporte externo substituído;
+sem chamada PRODEST ou conclusão funcional de lotação. Comando e limites no
+[incremento 24](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#vigésimo-quarto-incremento--trilha-do-aprendizado-humano-de-cargos-11122026).
+Sem novo modelo/migração, evento retroativo, endpoint, permissão ou flag.
+
+## Ampliação em 11/12/2026 — observação automática de cargos
+
+O incremento 25 cobre o escritor `analyze_imported_positions`: criação de
+variação/referência observada, classificação e vínculo efetivo da variação,
+inclusão/alteração de ocorrência por importação. Reutiliza a mesma tabela,
+com `IMPORTACAO_INCLUSAO`/`IMPORTACAO_ALTERACAO`, distinguindo observação de
+aprovação humana. Não confirma um cargo novo apenas porque foi observado.
+
+- Uma variação tem snapshot anterior e final da análise; não são criados
+  eventos para cada estado transitório interno da mesma transação.
+- Contadores agregados continuam derivados das ocorrências. Cada ocorrência
+  preserva quantidade e localizações na trilha, mesmo que seja removida do ORM.
+  Não são copiados CPF, nome de servidor, arquivo ou linha integral.
+- Projeção inalterada não gera manutenção fictícia: nova importação pode
+  acrescentar somente ocorrência, sem repetir eventos de referência/variação.
+- Autoria vem dos campos auditáveis validados pelo fluxo de importação;
+  correlação do request é encaminhada pelo serializer. Chamada interna sem
+  correlação válida recebe UUID local compartilhado pelos eventos da análise.
+- Análise é transacional e continua dentro da transação do upload/adição.
+  Falha de evento ou de resposta HTTP desfaz efeitos e eventos; logs somente
+  após commit. Reanálise não altera o criador original.
+- Importação e aprendizado humano bloqueiam variações existentes por PK
+  antes das referências; chaves novas da análise seguem ordem estável.
+  Isso reduz inversão entre esses escritores, não promete ausência universal
+  de deadlock com SQL privilegiado ou todos os CRUDs concorrentes.
+
+A regressão proporcional passou com **963 testes**, incluindo **46 dirigidos**
+das duas origens, com 19 cenários
+novos de observação e uma disputa real entre confirmação humana e reanálise:
+a segunda conexão aguarda `Lock` no PostgreSQL e não rebaixa a confirmação.
+Regressão ampliada e verificações finais registradas no
+[incremento 25](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#vigésimo-quinto-incremento--auditoria-da-observação-de-cargos-na-importação-11122026).
+Sem novo modelo/migração, evento retroativo, rota ou permissão.
+
 ## Limites ainda abertos
 
 - Não inventar eventos retroativos a partir de criador/última edição legados.
   A trilha começa na implantação desta versão; não recria o passado.
 - Não há endpoint novo, CRUD de eventos, menu, seed IAM ou acesso público.
   Consulta/exibição futura requer contrato e permissão técnica próprios.
-- Escritas diretas em ORM/admin, importações/aprendizado automático e demais
-  fluxos não recebem estes eventos por um signal global. Conservam suas
-  trilhas atuais e precisam de classificação/prova própria.
+- Escritas diretas em ORM/admin/SQL e fluxos fora dos serviços classificados
+  não recebem estes eventos por um signal global. Os dois escritores de cargos
+  acima estão cobertos no recorte explícito; contadores derivados não viram
+  manutenções manuais e não há reconstrução de eventos de importações antigas.
 - Históricos preexistentes de processo/conjunto conservam seus vínculos e
   não foram migrados para esta tabela. A independência aqui é dos novos
   registros das 32 manutenções, não de toda a auditoria da plataforma.

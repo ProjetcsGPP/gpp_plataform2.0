@@ -10,6 +10,7 @@ from rest_framework.filters import OrderingFilter
 from rest_framework.permissions import IsAuthenticated
 
 from apps.carga_org_lot.permissoes_iam import CanPermissionCarga
+from common.mixins import MixinRastreabilidadeObjeto
 from config.iam_boundary import carga_http_iam_remoto
 
 from ..models import ImportacaoPlanilha
@@ -30,11 +31,12 @@ def spreadsheet_download_response(importacao: ImportacaoPlanilha) -> HttpRespons
     return response
 
 
-class PermissionedViewSetMixin:
+class PermissionedViewSetMixin(MixinRastreabilidadeObjeto):
     """Aplica a permissão Django correspondente a cada operação DRF."""
 
     permission_classes = [IsAuthenticated, CanPermissionCarga]
     permission_map: dict[str, str] = {}
+    codigo_aplicacao_auditoria = "CARGA_ORG_LOT"
 
     def get_permissions(self):
         self.required_permission = self.permission_map.get(self.action)

@@ -55,6 +55,8 @@ class UserPolicy:
 
         ADR-PERM-01: não usa classificacao_usuario (campo global sem contexto).
         """
+        if not self._usuario_ativo():
+            return False
         if self.user.is_superuser:
             security_logger.info(
                 "AUTHZ_USER_CREATE user_id=%s reason=superuser",
@@ -95,6 +97,8 @@ class UserPolicy:
 
         ADR-PERM-01: não usa classificacao_usuario (campo global sem contexto).
         """
+        if not self._usuario_ativo():
+            return False
         if self.user.is_superuser:
             security_logger.info(
                 "AUTHZ_USER_EDIT user_id=%s reason=superuser",
@@ -137,6 +141,8 @@ class UserPolicy:
         """
         app_code = getattr(aplicacao, "codigointerno", None) or str(aplicacao)
 
+        if not self._usuario_ativo():
+            return False
         if self.user.is_superuser:
             security_logger.info(
                 "AUTHZ_CREATE_IN_APP_ALLOW user_id=%s app=%s reason=superuser",
@@ -191,6 +197,8 @@ class UserPolicy:
           1. can_edit_user() → True  (permissão global via has_perm)
           2. Interseção de aplicações entre editor e alvo (mesmo contexto de app)
         """
+        if not self._usuario_ativo():
+            return False
         if self.user.is_superuser:
             security_logger.info(
                 "AUTHZ_EDIT_TARGET_ALLOW user_id=%s reason=superuser",
@@ -240,6 +248,8 @@ class UserPolicy:
           1. can_edit_user() → True  (permissão global via has_perm)
           2. Interseção de aplicações entre gestor e alvo (mesmo contexto de app)
         """
+        if not self._usuario_ativo():
+            return False
         if self.user.is_superuser:
             security_logger.info(
                 "AUTHZ_MANAGE_USER_ALLOW user_id=%s reason=superuser",
@@ -283,6 +293,16 @@ class UserPolicy:
     # ─────────────────────────────────────────────
     # Helpers privados (domínio puro)
     # ─────────────────────────────────────────────
+
+    def _usuario_ativo(self) -> bool:
+        """Nenhum atalho administrativo autoriza identidade inativa/anônima."""
+        ativo = bool(self.user and self.user.is_authenticated and self.user.is_active)
+        if not ativo:
+            security_logger.warning(
+                "AUTHZ_USER_DENY user_id=%s reason=inactive_or_anonymous",
+                getattr(self.user, "pk", None),
+            )
+        return ativo
 
     def _is_portal_admin(self) -> bool:
         """Cache de instância: evita múltiplas queries na mesma requisição."""

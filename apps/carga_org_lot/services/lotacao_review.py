@@ -276,6 +276,7 @@ def resolve_validation_case(
     changes: list[dict] | None = None,
     position_scope: str = "GLOBAL",
     remember_position: bool = False,
+    correlacao: str | None = None,
 ) -> CasoValidacaoImportacao:
     case = CasoValidacaoImportacao.objects.select_for_update().get(pk=case.pk)
     if case.strstatus != StatusCasoValidacao.PENDENTE:
@@ -388,6 +389,7 @@ def resolve_validation_case(
         actor=actor,
         scope=position_scope,
         remember=remember_position,
+        correlacao=correlacao,
     )
     items = list(case.itens.all())
     case.strstatus = new_status
