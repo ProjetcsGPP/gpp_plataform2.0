@@ -1,6 +1,23 @@
-"""Roteamento do piloto HTTP de identidade remota, no ponto de composição."""
+"""Fronteiras HTTP no ponto de composição; metadado de auditoria não autoriza."""
 
 from django.conf import settings
+
+
+def aplicacao_http_auditoria(caminho):
+    """Propriedade estática da rota; sem header, cookie, cadastro ou fallback."""
+    for prefixo, codigo in (
+        ("/api/carga-org-lot/", "CARGA_ORG_LOT"),
+        ("/api/pub-institucional/", "PUB_INSTITUCIONAL"),
+        ("/api/acoes-pngi/", "ACOES_PNGI"),
+        ("/api/portal/", "PORTAL"),
+        ("/api/accounts/", "IAM"),
+        ("/admin/", "IAM"),
+        ("/interno/iam/", "IAM"),
+    ):
+        if caminho.startswith(prefixo):
+            return codigo
+    # API pública e caminhos desconhecidos não herdam o contexto do navegador.
+    return None
 
 
 def carga_http_iam_remoto(caminho):

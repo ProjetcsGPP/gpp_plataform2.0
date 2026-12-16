@@ -23,7 +23,8 @@ def obter_correlacao_requisicao(requisicao):
     existente = getattr(requisicao, "_gpp_correlacao_acesso", None)
     if isinstance(existente, str) and re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", existente):
         return existente
-    valor = requisicao.headers.get("X-Correlation-ID") if requisicao is not None else None
+    cabecalhos = getattr(requisicao, "headers", {})
+    valor = cabecalhos.get("X-Correlation-ID")
     if not isinstance(valor, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{1,64}", valor):
         valor = uuid4().hex
     if requisicao is not None:
@@ -67,27 +68,63 @@ def registrar_tentativa_rejeitada(exc, contexto, resposta):
     if not isinstance(usuario_id, int) or isinstance(usuario_id, bool) or usuario_id < 1:
         usuario_id = "indisponivel"
     app = getattr(visao, "codigo_aplicacao_auditoria", None)
-    if app not in APLICACOES:
-        app = "indisponivel"
     objeto = getattr(visao, "_objeto_localizado_auditoria", None)
     recurso, objeto_id = objeto or ("indisponivel", "indisponivel")
     acao = getattr(visao, "action", None)
     mapa = getattr(visao, "permission_map", None) or getattr(visao, "mapa_permissoes", {})
     permissao = getattr(visao, "required_permission", None) or (mapa.get(acao) if isinstance(mapa, dict) else None)
+    _registrar_contexto_http(requisicao, app, {
+        "status": resposta.status_code, "resultado": resultado,
+        "visao": type(visao).__name__, "acao": acao, "permissao": permissao,
+        "usuario_id": usuario_id, "recurso": recurso, "objeto_id": objeto_id,
+    })
+
+
+def registrar_tentativa_pre_drf(requisicao, *, aplicacao, status, resultado, etapa, motivo, usuario_id=None):
+    """Metadados fornecidos pelo gate: nunca autenticar, resolver rota ou buscar alvo."""
+    resultados = {
+        401: {"SESSAO_INVALIDA"},
+        403: {"ACESSO_NEGADO", "CSRF_REJEITADO"},
+        503: {"IAM_INDISPONIVEL"},
+    }
+    if resultado not in resultados.get(status, set()):
+        return
+    # CSRF, sessão inválida ou IAM não alcançado não confirmam identidade.
+    if resultado != "ACESSO_NEGADO":
+        usuario_id = None
+    _registrar_contexto_http(requisicao, aplicacao, {
+        "status": status, "resultado": resultado, "visao": etapa, "acao": motivo,
+        "permissao": None, "usuario_id": usuario_id,
+        "recurso": "indisponivel", "objeto_id": "indisponivel",
+    })
+
+
+def _registrar_contexto_http(requisicao, app, dados):
+    """Único emissor para DRF e gates Django; falhas de evidência não autorizam."""
+    app = app if isinstance(app, str) and app in APLICACOES else "indisponivel"
+    for campo in ("visao", "acao", "permissao", "recurso"):
+        dados[campo] = _codigo_seguro(dados[campo])
+    usuario_id = dados["usuario_id"]
+    if not (isinstance(usuario_id, int) and not isinstance(usuario_id, bool) and 0 < usuario_id < 2 ** 63):
+        dados["usuario_id"] = "indisponivel"
     metodo = getattr(requisicao, "method", None)
-    if metodo not in {"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"}:
-        metodo = "indisponivel"
+    metodos = {"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"}
+    dados["metodo"] = metodo if metodo in metodos else "indisponivel"
     prefixo = {401: "401_UNAUTHORIZED", 403: "403_FORBIDDEN", 503: "503_IAM_UNAVAILABLE"}.get(
-        resposta.status_code, "ACESSO_REJEITADO",
+        dados["status"], "ACESSO_REJEITADO",
     )
+    if dados["acao"] == "PERFIL_OBRIGATORIO" and dados["status"] == 403:
+        prefixo = "403_FORBIDDEN_ROLE"
     correlacao = obter_correlacao_requisicao(requisicao)
     try:
-        registrador.warning(
+        emitir = (registrador.error if dados["status"] == 503 and dados["acao"] == "DOMINIO_IAM_VIEW_SEM_GUARD"
+                  else registrador.warning)
+        emitir(
             "%s evento=API_TENTATIVA_REJEITADA status=%s resultado=%s app=%s visao=%s "
             "metodo=%s acao=%s permissao=%s usuario_id=%s recurso=%s objeto_id=%s correlacao=%s",
-            prefixo, resposta.status_code, resultado, app, _codigo_seguro(type(visao).__name__),
-            metodo, _codigo_seguro(acao), _codigo_seguro(permissao), usuario_id,
-            recurso, objeto_id, correlacao,
+            prefixo, dados["status"], dados["resultado"], app, dados["visao"],
+            dados["metodo"], dados["acao"], dados["permissao"], dados["usuario_id"],
+            dados["recurso"], dados["objeto_id"], correlacao,
         )
     except Exception:  # pylint: disable=broad-exception-caught
         # Falha do log não pode mudar a negativa, conceder acesso ou repetir ação.
@@ -97,12 +134,7 @@ def registrar_tentativa_rejeitada(exc, contexto, resposta):
     # DRF é síncrono aqui; consumidores async usam registrar_evento_assincrono.
     if app in APLICACOES:
         try:
-            registrar_evento(EventoJornal(app, "API_TENTATIVA_REJEITADA", correlacao, {
-                "status": resposta.status_code, "resultado": resultado,
-                "visao": _codigo_seguro(type(visao).__name__), "metodo": metodo,
-                "acao": _codigo_seguro(acao), "permissao": _codigo_seguro(permissao),
-                "usuario_id": usuario_id, "recurso": recurso, "objeto_id": objeto_id,
-            }))
+            registrar_evento(EventoJornal(app, "API_TENTATIVA_REJEITADA", correlacao, dados))
         except Exception:  # pylint: disable=broad-exception-caught
             # Até uma falha de construção/integração preserva a negativa original.
             try:

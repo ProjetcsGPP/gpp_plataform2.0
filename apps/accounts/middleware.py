@@ -13,6 +13,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 
 from config.iam_boundary import dominio_http_iam_remoto
+from common.services.rastreabilidade_acesso import registrar_tentativa_pre_drf
 
 from .models import AccountsSession
 
@@ -116,6 +117,10 @@ class AppContextMiddleware:
                     status=401,
                 )
                 response.delete_cookie(cookie_name)
+                registrar_tentativa_pre_drf(
+                    request, aplicacao=app_context, status=401, resultado="SESSAO_INVALIDA",
+                    etapa="AppContextMiddleware", motivo="SESSAO_INVALIDA_MIDDLEWARE",
+                )
                 return response
 
             request.session_key = session_key

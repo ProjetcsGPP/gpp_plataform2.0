@@ -86,3 +86,19 @@ já implementados. Não substituí-los por instrumentação especulativa nem
 considerar os gates de métricas/alertas concluídos. O mínimo exigido para
 ativação precisa ser delimitado explicitamente nesse alinhamento; não se
 presume nem a entrega integral do Monitor agora nem a dispensa desses gates.
+
+## Inspeção pontual posterior — 16/12/2026
+
+O primeiro incremento [FEC-04/05](BACKEND_APPLICATION_ISOLATION_FEC04_OPERACAO_MINIMA.md)
+acrescenta leitura opt-in de reservas locais e dos health/ready já existentes
+ao launcher. Não emite eventos, amostra métodos de negócio ou define o JSON,
+transporte, heartbeat, retenção ou instrumentação transversal do Monitor.
+Logs/auditoria/autorização e respostas HTTP existentes não foram substituídos.
+O segundo incremento acrescenta comando separado de diagnóstico Redis/worker
+exato, sem task de negócio, app/pool Celery global ou leitura de argumentos.
+Ele não emite sinais ao Monitor: comprimentos de listas e resposta de
+controle são amostras, não histórico/latência de fila, conclusão de tarefas ou
+alerta. O registro inclui a correção do próprio isolamento do ensaio e não
+aceita a rodada inicialmente desviada para o Redis local como prova válida.
+In-flight, recuperação funcional, unicidade global do Beat, supervisão e
+política de alerta continuam exigindo seu escopo mínimo antes de ativação.

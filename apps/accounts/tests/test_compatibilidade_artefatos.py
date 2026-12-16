@@ -178,6 +178,7 @@ def test_mensagem_real_entre_registros_de_tarefas_de_versoes_distintas(
             _aguardar(lambda: cliente.llen("ensaio:versoes:recebidas") == 1, worker, log_worker)
             recebida = json.loads(cliente.lindex("ensaio:versoes:recebidas", 0))
             assert recebida["commit"] == _manifesto(artefatos[consumidor])["commit"]
+            assert recebida["sha256"] == _manifesto(artefatos[consumidor])["sha256"]
             assert recebida["fonte"] == f"apps/{fila}/tasks.py"
             assert recebida["args"] == (
                 [32000] if servico == "carga" else ["00000000-0000-4000-8000-000000032000"]

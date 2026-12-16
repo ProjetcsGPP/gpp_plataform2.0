@@ -1,6 +1,6 @@
 # Execução do isolamento do backend — linha de base e próximos gates
 
-**Revisão:** 2026-12-14. **Estado:** execução retomada na branch de isolamento,
+**Revisão:** 2026-12-16. **Estado:** execução retomada na branch de isolamento,
 a partir da versão estável `v0.2.0`, sem ativação dos perfis separados ou troca
 de proxy. Aplicações pontuais autorizadas: migrações
 de Carga `0022`/`0023`, Publicações `0016`/`0017`/`0018` e Accounts `0016` no banco principal, sem
@@ -23,6 +23,84 @@ de banco, clone `_hml`, separação física de dados e cutover ficam **por últi
 O banco atual é compartilhado pelos perfis piloto e não há implantação
 institucional separada de produção/homologação. Nenhum teste ou perfil opt-in
 constitui autorização para ativação operacional.
+
+## Retomada após a demonstração — 16/12/2026
+
+Branch de desenvolvimento preservada em `feat/backend-isolamento-aplicacoes`,
+com checkpoint `checkpoint/isolamento-2026-12-14` em `209ffbf`. Inspeção inicial
+confirmou worktree limpo e um commit local ainda não publicado. Não é preciso
+trocar a referência histórica nem alterar o ambiente da demonstração.
+
+O próximo bloco é a revalidação FEC-02 do código posterior aos incrementos
+28/29, conciliando as lacunas de FEC-01. Esta rodada corrigiu imports explícitos
+nos settings, uma expectativa de teste anterior à correlação segura e o pin
+de Django para `5.2.20`, validado apenas em candidata descartável. Suíte global:
+**3.406 aprovados, dois skips opt-in, 20 avisos e cobertura 90,45%**; checks,
+lint e auditoria da candidata aprovados, sem atualizar o runtime em uso.
+Provas e limitações no
+[registro de FEC-02](BACKEND_APPLICATION_ISOLATION_FEC02_VALIDATION.md).
+Sem atualizar a `.venv` operacional, ativar perfis, migrar bancos ou publicar
+Git; os gates de compatibilidade, operação e dados mantêm a ordem abaixo.
+
+Continuação autorizada, incremento 30: negativas de sessão/autorização e CSRF
+Django reutilizam o emissor seguro/journal opt-in, sem mudar respostas ou
+consultar identidade/objeto extra. **920 testes proporcionais aprovados**,
+incluindo 54 novos e um ensaio real de quatro processos/proxy. Não são nova
+suíte global/cobertura: os 3.406/90,45% acima precedem esse incremento.
+Journal continua desligado, sem frontend, banco principal ou publicação Git.
+Ver [provas e limites](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#trigésimo-incremento--negativas-django-antes-do-drf-16122026).
+
+Incremento 31 classifica os sete comandos de Publicações e protege o
+inventário contra novos comandos/Admin não revisados. O ensaio E-Flow mata
+apenas o filho próprio em três fronteiras de commit e confirma arquivo/início
+preservados, rollback do processamento e exclusão da seleção editorial.
+Também reforça simulação/idempotência e rollback do lote municipal na falha de
+auditoria. Sem mudança funcional, recuperação automática, estado novo, serviço
+interrompido ou escrita no principal. Provas e limites na
+[matriz FEC-01](BACKEND_APPLICATION_ISOLATION_FEC01_MATRIX.md#5-escritores-de-manutenção-suportados--incremento-31-16122026).
+Regressão final: **811 aprovados**, incluindo oito novos; não é suíte global
+nem se soma aos resultados anteriores. Próximo bloco: artefatos elegíveis e
+compatibilidade/retorno individual FEC-03, sem antecipar dados/ativação.
+
+Continuação FEC-03 de 16/12: checkpoint `209ffbf` extraído do Git versus
+candidata do worktree congelada por hash, sem criar commit. O ensaio usa as
+quatro combinações IAM/consumidores, WebSocket, publicação pública preenchida
+e retorno individual dos quatro serviços; mensagens Celery cruzam registros
+reais sem executar domínio externo. Fontes/hashes, resultados e limites no
+[registro FEC-03](BACKEND_APPLICATION_ISOLATION_FEC03_VALIDATION.md).
+Não usa a revisão histórica com problema `1013`, não muda schema ou runtime
+em uso e não transforma a candidata não publicada em release/implantação.
+Regressão histórica/atual: 41 aprovados; após reforçar a igualdade integral
+do DTO público, 17 cenários atuais reexecutados/aprovados, sem somar.
+Próximo bloco sem dados: observabilidade mínima FEC-04 e operação FEC-05;
+consolidação da candidata versionada permanece condição de ativação.
+
+Primeiro incremento FEC-04/05 de 16/12: launcher ganhou `--status` sem
+settings/rede e consulta HTTP explícita aos health/ready já existentes.
+Separa reserva local, vivacidade e prontidão sem iniciar/encerrar processo,
+consultar autorização ou instrumentar métodos para o Monitor. **526 testes
+proporcionais aprovados**, incluindo 66 novos, quatro perfis ASGI reais e
+ensaio do proxy TLS; sem nova cobertura global. Procedimento, limites e
+próximo recorte de fila/consumidor em
+[operação mínima](BACKEND_APPLICATION_ISOLATION_FEC04_OPERACAO_MINIMA.md).
+Segundo incremento na mesma data: diagnóstico opt-in separado
+`scripts.inspecao_filas` lê o comprimento das prioridades Redis e consulta
+`active_queues` do worker exato, sem argumentos ou tarefas de negócio. Os
+63 testes dirigidos corrigidos passaram; após mais uma defesa de tipo JSON,
+a regressão final somou **590 aprovados**, incluindo **64 novos** (não somar).
+O registro detalha a fuga inicial
+do runner para Redis local e invalida aquela evidência, em vez de ocultá-la.
+Unicidade global do Beat, métricas/alertas e supervisão continuam pendentes;
+reserva ativa ou resposta de controle não é conclusão de tarefa.
+
+Terceiro incremento FEC-04/05: inventário local de agendadores, diretório de
+locks/agenda compartilhado opt-in entre checkouts e gerador das sete unidades
+de supervisão por componente, sem instalação/ativação. Beat real de agenda
+vazia, lock herdado/duplicação recusada e parada graciosa ensaiados; unidades
+verificadas offline. **646 testes proporcionais aprovados**, incluindo 56
+novos; não somar as rodadas anteriores. Unicidade operacional, execução em
+systemd de usuário, política de alerta e gates de ativação permanecem parciais.
+Ver [runbook/limites](BACKEND_APPLICATION_ISOLATION_FEC05_SUPERVISAO.md).
 
 ## Retomada após a versão estável — 07/12/2026
 
@@ -270,11 +348,11 @@ uma lacuna não pode ser silenciosamente transferida para o futuro.
 
 | ID | Bloco obrigatório | Critério de encerramento | Estado nesta revisão |
 | --- | --- | --- | --- |
-| FEC-01 | Mutações e autorização por objeto | Reconciliar todas as rotas mutáveis com testes de sucesso, validação, negativa IAM, integridade/escopo, auditoria e rollback aplicáveis; indicar explicitamente onde o legado não oferece trilha completa e decidir seu tratamento antes do aceite. | Parcial. Incrementos 18–22 cobrem edição/congelamento, exclusão lógica IAM e trilha HTTP/inicialização de visões; 23 reconcilia 81 operações. Os 24/25 auditam cargos/ocorrências; 26 acrescenta contexto seguro às negativas, 27 implementa journal JSON local opt-in e 28 sua inspeção/exportação técnica somente leitura. Configuração permanece desligada. Os oito CRUDs auxiliares possuem trilha independente. accounts.0016 e pub_institucional.0018 aplicadas sob autorizações próprias. Retenção/consulta HTTP e ativação do journal, negativas pré-DRF, caminhos privilegiados fora dos serviços, falha contínua e limites de provas permanecem na matriz; sem ativar perfis. |
-| FEC-02 | Validação global e segurança | Executar a suíte completa com o limiar de cobertura do CI, checks Django, coerência de migrações, schema, lint configurado, verificação de segredos e auditoria das dependências; registrar falhas/avisos e separar execução local de CI remoto. | Referência v0.2.0 e CI histórico preservados. Global após incremento 22: 3.153 aprovados, dois skips opt-in, cobertura 90,17%; não mede alterações posteriores, com regressões proporcionais e checks/lint próprios. Antes de aa2ea4e: triagem detect-secrets local de 64 arquivos, três candidatos não operacionais classificados; não é Gitleaks, varredura histórica ou CI. Faltam revalidação global final, auditoria de vulnerabilidades e scanners/CI de escopo completo. Tratamento de achados históricos e aceite operacional separados; gate não encerrado por contagem. |
-| FEC-03 | Compatibilidade e retorno de binário | Escolher revisões elegíveis com os perfis atuais e repetir a matriz entre produtor/consumidores, HTTP/WS, API pública preenchida e tarefas; comprovar retorno individual sem reiniciar os demais ou repetir efeito externo. | Parcial. O ensaio A/B de 01/12 existe; a revisão A tem incompatibilidade WebSocket conhecida e não é destino operacional aprovado. A v0.2.0 oferece uma referência consolidada para selecionar novos artefatos, mas não substitui a repetição da matriz nem comprova rollback de banco. |
-| FEC-04 | Observabilidade mínima do isolamento | Delimitar sinais/limiares e procedimento de resposta para serviço/IAM indisponível, fila represada, falha/ausência de worker e Beat duplicado; exercitar detecção e recuperação sem depender do futuro Monitor. | Pendente de delimitação e ensaio. Probes, logs e correlação existem, mas não equivalem a métricas/alertas operacionais aprovados. |
-| FEC-05 | Procedimentos de operação por serviço | Consolidar partida, parada, atualização, retorno e recuperação de tarefas com perfis/rotas/filas exclusivos; confirmar cookies próprios, um Beat, um escritor, comportamento público sem IAM e proteção de `/interno/`; revisar diferenças entre launcher de ensaio e supervisão de uso. | Parcial. Há runners e ensaios descartáveis; faltam consolidação final e definição explícita da configuração/topologia a ativar. Não ativar como consequência desta lista. |
+| FEC-01 | Mutações e autorização por objeto | Reconciliar todas as rotas mutáveis com testes de sucesso, validação, negativa IAM, integridade/escopo, auditoria e rollback aplicáveis; indicar explicitamente onde o legado não oferece trilha completa e decidir seu tratamento antes do aceite. | Parcial. Incrementos 18–22 cobrem edição/congelamento, exclusão lógica IAM e trilha HTTP/inicialização de visões; 23 reconcilia 81 operações. Os 24/25 auditam cargos/ocorrências; 26 acrescenta contexto seguro às negativas, 27 implementa journal JSON opt-in, 28/29 sua consulta/pesquisa técnica e 30 os gates Django de sessão/autorização/CSRF, com 920 aprovações proporcionais. Configuração permanece desligada. Os oito CRUDs auxiliares possuem trilha independente. accounts.0016 e pub_institucional.0018 aplicadas sob autorizações próprias. Retenção/consulta HTTP, ativação, proxy/demais caminhos, escritores privilegiados, falha contínua e limites das provas continuam na matriz; sem ativar perfis. |
+| FEC-02 | Validação global e segurança | Executar a suíte completa com o limiar de cobertura do CI, checks Django, coerência de migrações, schema, lint configurado, verificação de segredos e auditoria das dependências; registrar falhas/avisos e separar execução local de CI remoto. | Revalidação local de 16/12: **3.406 aprovados, dois skips opt-in, 20 avisos e 90,45% de cobertura** na candidata Django 5.2.20. Checks/migrações em leitura, schema e lint aprovados; 101 distribuições auditadas sem vulnerabilidades ou omissões. Gitleaks sem achados novos no incremento/diff, com exposições históricas preservadas e distinguidas dos marcadores sintéticos. CI/CodeQL/Trivy remotos desta entrega e tratamento/aceite histórico continuam pendentes. Runtime operacional não atualizado; gate não encerrado por contagem. Ver [provas e limites](BACKEND_APPLICATION_ISOLATION_FEC02_VALIDATION.md). |
+| FEC-03 | Compatibilidade e retorno de binário | Escolher revisões elegíveis com os perfis atuais e repetir a matriz entre produtor/consumidores, HTTP/WS, API pública preenchida e tarefas; comprovar retorno individual sem reiniciar os demais ou repetir efeito externo. | Ensaio atual em 16/12: checkpoint `209ffbf` versus candidata de worktree congelada por SHA, no runtime corrigido comum, sem mudar schema. Matriz HTTP/WS dos três consumidores e IAM/Portal, publicação pública preenchida, retorno individual dos quatro serviços e mensagens reais entre registros Celery. A revisão antiga `b2b556b` não é destino de retorno atual. Qualificação da candidata versionada/artefato de implantação, dependências distintas, efeito de negócio em voo e dados continuam limites próprios, sem aprovação operacional. Ver [provas FEC-03](BACKEND_APPLICATION_ISOLATION_FEC03_VALIDATION.md). |
+| FEC-04 | Observabilidade mínima do isolamento | Delimitar sinais/limiares e procedimento de resposta para serviço/IAM indisponível, fila represada, falha/ausência de worker e Beat duplicado; exercitar detecção e recuperação sem depender do futuro Monitor. | Parcial: reserva/probes, LLEN de prioridades/consumidor exato e inventário de agendadores com incerteza preservada. Regressão final: 646 aprovados, incluindo 56 novos neste terceiro incremento, sem somar rodadas anteriores. Não mede conclusão/in-flight, unicidade global, métricas agregadas ou alerta ativo; limiares/destinatários e recuperação operacional continuam pendentes. Incidente anterior do runner preservado. Ver [operação mínima](BACKEND_APPLICATION_ISOLATION_FEC04_OPERACAO_MINIMA.md). |
+| FEC-05 | Procedimentos de operação por serviço | Consolidar partida, parada, atualização, retorno e recuperação de tarefas com perfis/rotas/filas exclusivos; confirmar cookies próprios, um Beat, um escritor, comportamento público sem IAM e proteção de `/interno/`; revisar diferenças entre launcher de ensaio e supervisão de uso. | Parcial. Sete unidades geradas/verificadas offline, lock/agenda compartilhados opt-in entre checkouts e Beat real vazio com parada graciosa ensaiados, além de launcher/inspeção anteriores. Sem restart/retry automático ou dependência de ciclo de vida entre apps. Execução no supervisor/topologia, unicidade operacional, alertas e recuperação funcional ainda exigem janela/aceite. Ver [supervisão](BACKEND_APPLICATION_ISOLATION_FEC05_SUPERVISAO.md). Não ativar como consequência desta lista. |
 | FEC-06 | Dados e ativação — último bloco | Conferir constraints/grants/propriedade reais, migrações compatíveis, backup/restauração/rollback e neutralização de eventual clone; só depois, em janela autorizada, ativar por aplicação e observar as demais. | Continua por último. Carga 0022/0023 e Publicações 0016/0017 aplicadas em 04/12; Accounts 0016 e Publicações 0018 aplicadas em 11/12 sob autorizações próprias, com backups completos locais/catalogados e checks. Plano global vazio após a 0018, com auditoria sem FKs e conteúdo preexistente de Publicações preservado. Não houve ensaio de restauração, rollback DDL, grants, separação de dados ou cutover; os backups pontuais não fecham o gate. |
 
 **Ordem prática:** iniciar a revalidação FEC-02 enquanto se fecha a matriz

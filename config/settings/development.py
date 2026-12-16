@@ -8,7 +8,7 @@ FASE-0: SESSION_COOKIE_SECURE e CSRF_COOKIE_SECURE explicitamente False
 """
 
 from .base import *  # noqa
-from .base import INSTALLED_APPS, MIDDLEWARE  # noqa: F401
+from .base import INSTALLED_APPS, MIDDLEWARE, env  # noqa: F401
 
 DEBUG = True
 

@@ -2,6 +2,12 @@
 
 # pylint: disable=wildcard-import,unused-wildcard-import
 from .development import *  # noqa: F401,F403
+from .development import (
+    IAM_TOKEN_SERVICO_PUBLICACOES,
+    IAM_URL_PUBLICACOES,
+    INSTALLED_APPS,
+    MIDDLEWARE,
+)
 
 from .segredo_iam_publicacoes_piloto import carregar_token
 

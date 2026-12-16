@@ -8,6 +8,12 @@ Referência: [execução e gates](BACKEND_APPLICATION_ISOLATION_EXECUTION.md).
 A instrumentação do futuro [Monitor](BACKEND_MONITOR_OBSERVABILITY_REQUIREMENTS.md)
 não foi iniciada como consequência destes testes.
 
+**Atualização de 16/12:** esta página preserva a evidência histórica. A
+[matriz atual FEC-03](BACKEND_APPLICATION_ISOLATION_FEC03_VALIDATION.md)
+seleciona o checkpoint de 14/12 e uma candidata congelada por hash, incluindo
+WebSocket e publicação pública preenchida. Não promove A desta página a
+destino operacional nem apresenta a candidata de worktree como commit/release.
+
 ## Baselines e integridade
 
 O commit local B foi autorizado pelo responsável antes do ensaio. Sua base

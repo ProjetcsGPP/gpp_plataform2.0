@@ -3,6 +3,7 @@
 import json
 from types import SimpleNamespace
 from unittest.mock import patch
+from uuid import UUID
 
 import pytest
 from django.test import override_settings
@@ -16,6 +17,7 @@ from apps.carga_org_lot.permissoes_iam import CanPermissionCarga
 from apps.carga_org_lot.urls import router
 from apps.carga_org_lot.views.dashboard import DashboardCargaOrgLotView
 from apps.core.middleware.authorization import AuthorizationMiddleware
+from common.services.rastreabilidade_acesso import obter_correlacao_requisicao
 from config.iam_boundary import carga_http_iam_remoto
 
 pytestmark = pytest.mark.django_db
@@ -40,11 +42,13 @@ def _cliente(*, csrf=False, cookie=True):
 
 
 @override_settings(**CONFIGURACAO_REMOTA)
-def test_decisao_remota_autentica_sem_consultar_iam_local():
+@pytest.mark.parametrize("correlacao_recebida", [None, "integracao-carga-20261216", "invalida/nao-propagar"])
+def test_decisao_remota_autentica_sem_consultar_iam_local(correlacao_recebida):
     def responder(_view, request):
         return Response({
             "usuario_id": request.user.pk,
             "usuario_nome": request.user.get_full_name(),
+            "correlacao": obter_correlacao_requisicao(request),
         })
 
     with (
@@ -54,17 +58,29 @@ def test_decisao_remota_autentica_sem_consultar_iam_local():
         patch("apps.carga_org_lot.permissoes_iam.decidir_acesso_remoto", return_value=DECISAO) as iam,
         patch.object(DashboardCargaOrgLotView, "get", responder),
     ):
-        resposta = _cliente().get(CAMINHO, HTTP_X_APPLICATION_CODE="PORTAL")
+        cabecalhos = {"HTTP_X_APPLICATION_CODE": "PORTAL"}
+        if correlacao_recebida is not None:
+            cabecalhos["HTTP_X_CORRELATION_ID"] = correlacao_recebida
+        resposta = _cliente().get(CAMINHO, **cabecalhos)
 
     assert resposta.status_code == 200
-    assert resposta.json() == {"usuario_id": 7, "usuario_nome": "Gestora de Teste"}
+    correlacao = resposta.json()["correlacao"]
+    if correlacao_recebida == "integracao-carga-20261216":
+        assert correlacao == correlacao_recebida
+    else:
+        identificador = UUID(hex=correlacao)
+        assert identificador.version == 4
+        assert identificador.hex == correlacao
+    assert resposta.json() == {
+        "usuario_id": 7, "usuario_nome": "Gestora de Teste", "correlacao": correlacao,
+    }
     sessoes.assert_not_called()
     roles.assert_not_called()
     aplicacoes.assert_not_called()
     iam.assert_called_once_with(
         credenciais={"gpp_session_CARGA_ORG_LOT": "sessao-sintetica"},
         permissao="view_importacaoplanilha",
-        correlacao=None,
+        correlacao=correlacao,
     )
 
 

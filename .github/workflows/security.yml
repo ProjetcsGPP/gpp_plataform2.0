@@ -124,7 +124,8 @@ jobs:
       - name: Install system quality and integration tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y postgresql-client shellcheck redis-server
+          sudo apt-get install -y postgresql-client shellcheck redis-server systemd
+          systemd-analyze --version
 
       - name: Prepare disposable TLS proxy image
         # Os ensaios usam somente contêineres temporários; não iniciar proxy fixo.

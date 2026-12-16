@@ -5,6 +5,10 @@ Escolhido **JSON UTF-8**, um evento por arquivo, em `common`. Implementação
 opt-in; **nenhuma aplicação foi ativada**. Não substitui a auditoria de domínio,
 o logger existente, backup institucional ou o futuro Monitor.
 
+Ampliação de 16/12: o mesmo emissor atende negativas explícitas dos middlewares
+de sessão/autorização e do hook CSRF Django, sem mudar o JSON versão 1 ou ativar
+o writer. Ver [fronteiras e limites](BACKEND_RASTREABILIDADE_TENTATIVAS_HTTP.md#ampliação-pré-drf--incremento-30-16122026).
+
 ## 1. Revisão do existente e responsabilidade
 
 - `common.services.rastreabilidade_acesso` já projeta negativas DRF sem corpo,
@@ -179,8 +183,9 @@ sucesso de negócio antes do commit. Nenhuma transação distribuída foi criada
 - Não há assinatura, cadeia criptográfica ou proteção contra root/dono do
   arquivo; append-only é regra do writer, não WORM institucional. Usuários de
   sistema compartilhados não são fronteira forte entre aplicações.
-- Só cobre o recorte DRF já instrumentado, não middleware/proxy, todas as ações
-  locais, WS ou sinais de vida do futuro Monitor. Não reconstrói o passado.
+- Cobre o recorte DRF e, desde o incremento 30, os gates Django explicitamente
+  instrumentados. Não cobre proxy, todos os middlewares/ações locais, WS ou
+  sinais de vida do futuro Monitor. Não reconstrói o passado.
 - Ensaio em pasta descartável não prova disco/backup real, perda de energia,
   saturação contínua, políticas de retenção ou aceite de ativação.
 

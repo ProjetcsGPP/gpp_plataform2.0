@@ -2618,6 +2618,142 @@ e ativação seguem separados. Sem alteração de `.env`, banco principal,
 frontend, migração, PRODEST, Monitor ou nova publicação Git. Semântica e
 exemplos no [contrato de pesquisa](BACKEND_JORNAL_LOCAL.md#8-pesquisa-por-data-hora-atividade-e-texto--incremento-29-14122026).
 
+## Trigésimo incremento — negativas Django antes do DRF (16/12/2026)
+
+Continuação autorizada após a revalidação local FEC-02. Trabalho anterior
+preservado no worktree; não houve commit/push, ativação ou alteração da demo.
+Reproduzidas **três falhas** antes dos hooks: cookie dedicado inválido retornava
+401, mas não havia evento no journal opt-in de Carga/Publicações/Ações.
+
+Implementada a fachada pré-DRF no mesmo emissor de `common` usado pelo handler.
+Sessão inválida, falta de autenticação/perfil, falta de guarda remota e CSRF
+Django emitem contexto seguro sem nova consulta, payload ou objeto presumido.
+Propriedade vem de constante/prefixo estático, não header/contexto não validado.
+Somente negativa de autorização recebe ator já estabelecido; nos outros casos
+fica indisponível. A view padrão CSRF/HTML é preservada pelo hook público do
+Django; DRF mantém seu caminho, sem evento duplicado. Falta de guarda conserva
+severidade ERROR. Ver o
+[contrato e códigos](BACKEND_RASTREABILIDADE_TENTATIVAS_HTTP.md#ampliação-pré-drf--incremento-30-16122026).
+
+**920 testes aprovados em 65,56 s**, incluindo os **54 novos** de
+`apps/core/tests/test_rastreabilidade_pre_drf.py`. Destino `test_gpp_plataform`,
+journal somente em pastas privadas descartáveis; sem API E-Docs/PRODEST real.
+Comando na candidata Django 5.2.20, sem avaliar cobertura global:
+
+```bash
+/tmp/gpp-fec02-20261216-oUGGkS/candidata/bin/python -m pytest \
+  -q -o addopts='' --reuse-db --tb=line --no-cov --show-capture=no --maxfail=5 \
+  apps/core/tests common/tests \
+  apps/accounts/tests/test_multi_cookie.py \
+  apps/accounts/tests/test_auth_security.py \
+  apps/accounts/tests/test_auth_session.py \
+  apps/accounts/tests/test_auth_aplicacoes.py \
+  apps/accounts/tests/test_mutacoes_dominios_iam.py \
+  apps/accounts/tests/test_inventario_mutacoes_dominios.py \
+  apps/accounts/tests/test_decisao_interna_banco.py \
+  apps/accounts/tests/test_decisao_publicacoes_interna.py \
+  apps/accounts/tests/test_decisao_acoes_interna.py \
+  apps/carga_org_lot/test_identidade_http_iam.py \
+  apps/carga_org_lot/test_permissoes_iam.py \
+  apps/pub_institucional/tests/test_permissoes_iam.py \
+  apps/pub_institucional/tests/test_api_publica.py \
+  apps/acoes_pngi/tests/test_iam_remoto.py \
+  apps/accounts/tests/test_isolamento_quatro_asgi_proxy.py::test_quatro_processos_falham_fechado_sem_iam_e_preservam_vitrine
+```
+
+Os 95 casos dirigidos anteriores estão incluídos nessa regressão, não somar.
+As provas novas exercitam gates sem consultas adicionais, header/objeto/ator
+forjados ignorados, limites de prefixo e correlação, mesmo JSON/cookie e HTML
+CSRF, pipeline Django real, DRF real sem duplicação e API pública independente.
+Logger quebrado ainda permite journal; falhas de disco/adaptador, inclusive
+com logger quebrado, preservam a negativa e não executam a view. Configuração
+desligada não inicia o gravador. O ensaio de quatro processos/proxy é real e
+descartável; o transporte IAM dos testes unitários permanece simulado.
+
+Django `check`, `makemigrations --check --dry-run`, `migrate --check` e OpenAPI
+aprovados na candidata, com conexão de testes somente leitura verificada.
+Schema: zero erros/nove avisos conhecidos. Pylint dos seis arquivos **10/10**;
+Flake8 apps/common/settings/fronteira e `git diff --check` aprovados. Gitleaks
+8.24.3 verificou o conteúdo integral dos seis Python, incluindo não rastreados,
+sem achados e sem excluir pelo caminho de testes; limites históricos de
+FEC-02 permanecem, sem nova auditoria universal ou CI remoto.
+
+Suíte global de 3.406/90,45% pertence ao estado **anterior** a este incremento;
+não foi reexecutada nem combinada com estes resultados proporcionais. Sem nova
+migração, banco principal/histórico, atualização da `.venv`, frontend, Monitor,
+ativação do journal ou mudança de contrato público. FEC-01 segue parcial por
+proxy/demais caminhos, escritores privilegiados, falha contínua, operação e
+retenção; não se afirma saneamento de todos os loggers do Django.
+
+## Trigésimo primeiro incremento — manutenção e queda real do E-Flow (16/12/2026)
+
+PUB-011/PUB-022; revisão dos escritores privilegiados suportados e da perda
+do processo após início confirmado. Não altera lógica funcional, autorização,
+schema ou API. A
+[matriz FEC-01](BACKEND_APPLICATION_ISOLATION_FEC01_MATRIX.md#5-escritores-de-manutenção-suportados--incremento-31-16122026)
+classifica os sete comandos de Publicações e distingue o exportador legado,
+manutenção auditada, bootstrap explícito e importação de snapshots. Não há
+registro de modelos Carga/Publicações no Admin. Duas guardas exigem revisão
+se comandos ou escritores Admin forem acrescentados aos domínios piloto;
+não auditam SQL arbitrário ou os administradores IAM.
+
+### Evidências executadas
+
+- **Três testes novos com SIGKILL real**, em subprocessos próprios e banco
+  `test_gpp_plataform`, antes do primeiro commit, após ele e antes do commit
+  final. O serviço real é executado; hooks de teste só sinalizam a barreira.
+  O pai observa o banco por outra conexão depois da morte do filho. Não
+  interrompe serviços do usuário ou o servidor PostgreSQL.
+- Início não confirmado não deixa snapshot. Início confirmado preserva CSV,
+  tamanho, SHA-256 e auditoria/autoria, sem terminar a coleta artificialmente.
+  Mesmo com linhas/perfis/evento final já escritos, o processamento não
+  confirmado é desfeito. A seleção editorial ignora o snapshot incompleto e
+  o comando de perfis não o recupera nem muda seu estado/eventos.
+- **Três testes novos do comando municipal**: simulação sem qualquer mudança
+  do cadastro/eventos; catálogo incompleto bloqueia o lote; falha na auditoria
+  do segundo município desfaz inclusive a correção/evento do primeiro.
+  Teste existente ampliado para repetir a aplicação sem mudar versão,
+  timestamp ou criar evento artificial.
+- **Duas novas guardas de inventário**: conjunto exato de comandos e ausência
+  de cadastro Admin direto nos pilotos. São guardas de classificação, não
+  provas funcionais de todo escritor privilegiado.
+
+Regressão final: **811 aprovados em 95,37 s**, incluindo esses oito novos
+casos, toda a suíte Publicações, fronteiras entre domínios e inventário/
+negativas das 81 operações Carga/Publicações. Os 68 casos dirigidos anteriores
+estão incluídos, não somar. Comando na candidata Django 5.2.20:
+
+```bash
+/tmp/gpp-fec02-20261216-oUGGkS/candidata/bin/python -m pytest \
+  -q -o addopts='' --reuse-db --tb=line --no-cov --show-capture=no --maxfail=5 \
+  apps/pub_institucional/tests \
+  apps/core/tests/test_fronteiras_dominio.py \
+  apps/core/tests/test_fronteiras_dinamicas.py \
+  apps/accounts/tests/test_inventario_mutacoes_dominios.py \
+  apps/accounts/tests/test_mutacoes_dominios_iam.py
+```
+
+Pylint dos quatro Python **10/10**, Flake8 e `git diff --check` aprovados.
+Django `check`, `makemigrations --check --dry-run`, `migrate --check` e OpenAPI
+aprovados com conexão somente leitura ao banco de testes: zero erros e os
+nove avisos conhecidos de enums do schema. Gitleaks 8.24.3 examinou o conteúdo
+integral dos quatro Python desta rodada, incluindo os não rastreados, sem
+achados; não é nova varredura universal/histórica ou CI remoto.
+Sem migração nova, banco principal/histórico, manutenção real IBGE/E-Docs,
+frontend, alteração da `.venv`, ativação, commit ou push. Suíte global de
+3.406/90,45% continua anterior aos incrementos 30/31, sem nova medição global.
+
+### Limites e próximo gate
+
+Não se demonstrou falha persistente do servidor PostgreSQL, recuperação
+automática, reentrega Celery ou repetição segura de efeito PRODEST. Tempo
+decorrido e ausência de evento final não bastam para distinguir requisição
+lenta de importador morto. O contrato E-Flow ganhou inspeção pelos GETs
+existentes, não um comando de encerramento/retry ou uma mudança silenciosa
+do estado. FEC-01 permanece parcial nos recortes explicitados na matriz.
+O próximo bloco planejado é qualificar artefatos reais para FEC-03 e sua
+matriz de compatibilidade/retorno individual, mantendo dados/ativação no final.
+
 ## Pendências e interpretação
 
 - Percorrer os demais endpoints mutáveis, classificando sucesso, validação,

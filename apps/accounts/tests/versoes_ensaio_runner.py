@@ -63,6 +63,7 @@ def _celery(modo, servico, raiz, manifesto):
         # assinatura serializada, não efeito externo/idempotência do negócio.
         redis.Redis.from_url(broker).rpush("ensaio:versoes:recebidas", json.dumps({
             "commit": manifesto["commit"], "tarefa": nome,
+            "sha256": manifesto["sha256"],
             "args": args, "kwargs": kwargs, "fonte": str(fonte.relative_to(raiz)),
         }))
 

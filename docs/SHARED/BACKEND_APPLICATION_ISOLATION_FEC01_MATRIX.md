@@ -1,6 +1,6 @@
 # FEC-01 — reconciliação atual das mutações e trilhas
 
-**Revisão:** 14/12/2026. Complementa PUB-011/PUB-022 e o
+**Revisão:** 16/12/2026. Complementa PUB-011/PUB-022 e o
 [plano de encerramento](BACKEND_APPLICATION_ISOLATION_EXECUTION.md).
 Não ativa perfis, cria política de propriedade ou declara o gate concluído.
 
@@ -87,8 +87,10 @@ tentativas da operação. As provas datadas e seus limites continuam em
    opt-in por app, interfaces síncrona/assíncrona e confirmação no disco.
    Continua desativada. Incremento 28 acrescenta inspeção/exportação local
    limitada por CLI somente leitura; não é tela/API de auditoria nem recuperação.
-   Retenção, consulta HTTP, ativação e negativas anteriores ao DRF continuam
-   pendentes. Ver [escopo](BACKEND_RASTREABILIDADE_TENTATIVAS_HTTP.md)
+   Incremento 30 cobre cookie dedicado inválido, bloqueios do autorizador e
+   CSRF Django, com o mesmo emissor/JSON e propriedade estática da rota.
+   Retenção, consulta HTTP, ativação, proxy/outros caminhos não instrumentados
+   continuam pendentes. Ver [escopo](BACKEND_RASTREABILIDADE_TENTATIVAS_HTTP.md)
    e [journal/limites](BACKEND_JORNAL_LOCAL.md).
    Não inventar ator/objeto a partir de entrada não autorizada ou falso sucesso.
 2. **Escritores automáticos/privilegiados:** aprendizado após decisão humana
@@ -97,10 +99,16 @@ tentativas da operação. As provas datadas e seus limites continuam em
    importações também foi instrumentada no 25. Escritas diretas ORM/admin/SQL
    não são automaticamente cobertas: classificar eventual caminho suportado
    por contrato próprio, sem criar signals universais ou mover regras de app.
+   O incremento 31 classifica os sete comandos de Publicações abaixo e
+   confirma ausência de cadastro Admin direto nos dois domínios piloto.
+   Isso não certifica todos os comandos/administradores IAM ou SQL privilegiado.
 3. **Falha contínua/queda:** importações síncronas podem preservar início
    confirmado sem conclusão após falha persistente/queda real. A recuperação
    desses casos e seus limites não se provam por rollback de uma exceção
    isolada. Preservar evidências e não criar retry cego ou sucesso fictício.
+   Incremento 31 exerce SIGKILL do importador E-Flow em três fronteiras reais
+   de commit; comprova preservação/rollback, não recuperação automática nem
+   indisponibilidade persistente do servidor PostgreSQL.
 4. **Escopo das provas:** referências de arquivo e guarda de permissão não
    comprovam todas as transições/concorrências ou cada ramo de falha. Concluir
    a revisão dos casos concretos pendentes dos grupos, sem exigir a conclusão
@@ -176,3 +184,69 @@ Aplicação obrigatória e combinação AND; limites e isolamento preservados, s
 regravar UTC ou consultar conteúdo inválido/pendente. Não somar aos 950 acima:
 foram reexecutados. FEC-01 continua parcial, sem ativação ou consulta HTTP.
 Provas no [incremento 29](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#vigésimo-nono-incremento--filtros-da-pesquisa-local-por-aplicação-14122026).
+
+Incremento 30: **920 aprovações proporcionais**, incluindo 54 novas de gates
+de sessão/autorização/CSRF anteriores ao DRF. Mesmo emissor/JSON, contexto da
+rota sem header/ORM, ator/objeto não presumidos, preservação de respostas e
+falha segura de evidência. Inclui regressão DRF/API pública e um ensaio real
+de quatro processos/proxy; não é nova global/cobertura ou ativação.
+Ver [provas e limites](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#trigésimo-incremento--negativas-django-antes-do-drf-16122026).
+
+## 5. Escritores de manutenção suportados — incremento 31, 16/12/2026
+
+Inspeção do código e do registro Django: não há modelos de Carga ou
+Publicações registrados no Admin nem comandos de manutenção de Carga nesta
+árvore. O Admin existente pertence a IAM/accounts; sua autoridade e sua trilha
+não são herdadas pelos domínios. A nova
+[guarda executável](../../apps/pub_institucional/tests/test_inventario_manutencao.py)
+exige revisão se surgir um cadastro Admin nos pilotos ou mudar este conjunto
+de comandos de Publicações. Isso é inventário, não prova funcional de todos
+os ramos dos comandos.
+
+| Comando | Escrita suportada / limite | Trilha e evidência |
+| --- | --- | --- |
+| `sincronizar_edocs_patriarcas` | Observações e divergências pelo serviço do catálogo; não aprova patriarcas definitivos. | Ator `comando:sincronizar_edocs_patriarcas`; testes do catálogo. |
+| `importar_codigos_municipios_edocs` | Mapeamento validado por serviço, lock e transação do lote. Não é coleta automática ou sincronização com IAM/Carga. | Ator `importacao_codigos_municipios`; teste de comando em `test_edocs_mensal.py`. |
+| `sincronizar_nomes_municipios_ibge` | Sem `--aplicar`, somente simula; aplicação passa pelo serviço municipal e transação do lote. | Ator técnico de sincronização, versão e antes/depois; testes de simulação, repetição, catálogo incompleto e rollback da segunda auditoria. |
+| `importar_eflow_csv` | Mesmo serviço de importação da API, com início e arquivo confirmados antes da transação dos resultados. | Ator `comando:importar_eflow_csv`; testes de serviço/atomicidade e interrupção real. Não possui recuperação automática. |
+| `gerar_resultados_eflow` | Apenas os dois perfis ausentes em coletas **concluídas**; não reescreve resultados nem recupera snapshot interrompido. | Ator `comando:gerar_resultados_eflow`; testes de idempotência/rollback e rejeição da coleta incompleta. |
+| `semear_publicacoes` | Bootstrap explícito IAM e inclusão apenas de visões ausentes. Exceção de inicialização já existente, não fluxo entre domínios ou tarefa recorrente. | Ator de sistema, trilha das visões e rollback do inicializador; `test_recursos_funcionais.py`. |
+| `coletar_edocs_mensal` | Exportador legado de JSON/XLSX para demanda específica; **não grava a entidade de coleta mensal**. | Evidência de arquivos da exportação, não auditoria transacional de uma coleta mensal ORM. Não usá-lo como substituto da API mensal. |
+
+CLI exige acesso operacional ao processo/credenciais; não é endpoint protegido
+por cookie e não deve ser exposta como atalho HTTP sem autorização própria.
+Não foram executados comandos de manutenção no banco principal ou integrações
+externas nesta rodada. SQL/ORM arbitrários continuam operações privilegiadas
+fora da interface suportada: não instalar signals universais para sugerir
+cobertura inexistente. Grants/retenção ficam no gate de dados final.
+
+## 6. Queda real do importador E-Flow — incremento 31
+
+O [ensaio](../../apps/pub_institucional/tests/test_interrupcao_eflow.py) executa
+o serviço real em filho próprio, com destino fixo e conferido
+`test_gpp_plataform`, e envia SIGKILL após alcançar cada barreira:
+
+| Momento da interrupção | Estado observado por outra conexão após a queda |
+| --- | --- |
+| Início/auditoria ainda não confirmados | Não existe snapshot persistido. |
+| Início e arquivo confirmados, antes de ler/normalizar | Snapshot `EM_PROCESSAMENTO`, início/ator/hash/CSV preservados, sem término ou resultados. |
+| Linhas, perfis, totais e evento de conclusão escritos, antes do commit | A transação de processamento é desfeita; sobra somente o mesmo snapshot inicial, sem sucesso/falha fictícios. |
+
+Nas duas últimas situações, a seleção editorial ignora a coleta e o comando
+de perfis legados a rejeita sem mudar estado/eventos. Essas provas não
+encerram a necessidade de reconciliação operacional: o estado sozinho não
+distingue importação lenta de processo morto. Não há heartbeat/lease/timeout
+de abandono implementado para esse importador síncrono; nem se deve marcá-lo
+como falho apenas pelo tempo decorrido. Consulte a orientação de inspeção no
+[contrato E-Flow](../PUBLICACOES/EFLOW_ADMIN_API.md#61-inspeção-de-importação-sem-conclusão).
+
+Não se interrompe PostgreSQL, IAM, worker ou processo do usuário. Não é
+ensaio de falha persistente do servidor de banco, reconciliação automática,
+redelivery Celery ou efeito remoto PRODEST. Não houve novo endpoint/estado,
+migração ou alteração da lógica de produção.
+
+Regressão final do incremento: **811 aprovados**, incluindo oito novos casos,
+na candidata Django 5.2.20 e somente no banco de testes. Comando, classificação
+das provas e limitações no
+[incremento 31](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#trigésimo-primeiro-incremento--manutenção-e-queda-real-do-e-flow-16122026).
+Não somar aos 920 anteriores nem atribuir cobertura global a esta execução.

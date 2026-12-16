@@ -9,6 +9,7 @@ from packaging.version import Version
 
 
 @pytest.mark.parametrize("nome,versao_minima", [
+    ("django", "5.2.20"),
     ("certifi", "2026.11.20"),
     ("filelock", "4.3.0"),
     ("twisted", "26.10.0"),

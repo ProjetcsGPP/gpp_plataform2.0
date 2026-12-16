@@ -38,6 +38,20 @@ def _resumo(arquivos):
     return hashlib.sha256(json.dumps(arquivos, sort_keys=True).encode()).hexdigest()
 
 
+def _gravar_manifesto(destino, commit, arquivos, *, origem="commit"):
+    manifesto = {
+        "commit": commit, "origem": origem,
+        "sha256": _resumo(arquivos), "arquivos": arquivos,
+        "python": sys.version.split()[0],
+        "dependencias": {nome: version(nome) for nome in (
+            "Django", "celery", "channels", "daphne", "djangorestframework",
+        )},
+    }
+    (destino / "manifesto.json").write_text(json.dumps(manifesto, sort_keys=True), encoding="utf-8")
+    validar_artefato(destino, manifesto["sha256"])
+    return destino
+
+
 def construir_artefato(revisao, destino):
     """Extrai somente arquivos regulares permitidos e registra sua integridade."""
     commit = subprocess.check_output(
@@ -61,16 +75,42 @@ def construir_artefato(revisao, destino):
             caminho.parent.mkdir(parents=True, exist_ok=True)
             caminho.write_bytes(conteudo)
             arquivos[membro.name] = hashlib.sha256(conteudo).hexdigest()
-    manifesto = {
-        "commit": commit, "sha256": _resumo(arquivos), "arquivos": arquivos,
-        "python": sys.version.split()[0],
-        "dependencias": {nome: version(nome) for nome in (
-            "Django", "celery", "channels", "daphne", "djangorestframework",
-        )},
-    }
-    (destino / "manifesto.json").write_text(json.dumps(manifesto, sort_keys=True), encoding="utf-8")
-    validar_artefato(destino, manifesto["sha256"])
-    return destino
+    return _gravar_manifesto(destino, commit, arquivos)
+
+
+def construir_artefato_atual(destino):
+    """Congela fontes do worktree, sem commit nem copiar arquivos ignorados.
+
+    O commit identifica apenas a base. A identidade da candidata é o SHA-256
+    das fontes e origem=worktree; nunca apresentar o snapshot como um commit.
+    """
+    commit = subprocess.check_output(
+        ["git", "rev-parse", "--verify", "HEAD^{commit}"],
+        cwd=RAIZ, text=True, timeout=10,
+    ).strip()
+    nomes = subprocess.check_output(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
+         "apps", "common", "config", "scripts", "requirements.txt", "requirements-dev.txt"],
+        cwd=RAIZ, timeout=10,
+    ).decode().split("\0")
+    destino.mkdir(mode=0o700)
+    arquivos = {}
+    for nome in sorted(set(nomes)):
+        if not caminho_permitido(nome):
+            continue
+        origem = RAIZ / nome
+        if origem.is_symlink() or not origem.resolve().is_relative_to(RAIZ.resolve()):
+            raise ValueError("Fonte atual fora do worktree ou symlink")
+        if not origem.exists():
+            continue  # Arquivo rastreado excluído na candidata não integra a cópia.
+        if not origem.is_file():
+            raise ValueError("Fonte atual não é arquivo regular")
+        conteudo = origem.read_bytes()
+        caminho = destino / nome
+        caminho.parent.mkdir(parents=True, exist_ok=True)
+        caminho.write_bytes(conteudo)
+        arquivos[nome] = hashlib.sha256(conteudo).hexdigest()
+    return _gravar_manifesto(destino, commit, arquivos, origem="worktree")
 
 
 def validar_artefato(diretorio, esperado):

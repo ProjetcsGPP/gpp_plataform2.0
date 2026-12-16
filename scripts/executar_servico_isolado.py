@@ -13,6 +13,7 @@ import stat
 import sys
 
 from scripts.perfis_execucao import PERFIS, montar_comando, verificar_perfil
+from scripts.inspecao_servicos import inspecionar_componente
 
 RAIZ = Path(__file__).resolve().parents[1]
 DIRETORIO = RAIZ / "infra/publicacoes-dev/runtime/processos-isolados"
@@ -47,9 +48,9 @@ def reservar_componente(diretorio, nome):
     return descritor
 
 
-def _executar(comando, nome):
+def _executar(comando, nome, *, diretorio=None):
     try:
-        descritor = reservar_componente(DIRETORIO, nome)
+        descritor = reservar_componente(diretorio or DIRETORIO, nome)
     except (OSError, ValueError):
         print("PENDENTE: componente já reservado ou diretório/arquivo de lock inválido.")
         return 1
@@ -71,7 +72,7 @@ def verificar_configuracao(servico):
     return verificar_perfil(servico, settings)
 
 
-def main(argumentos=None):
+def main(argumentos=None):  # pylint: disable=too-many-return-statements
     """Seleciona perfil fixo; falha antes de iniciar componente mal configurado."""
     # Escolher o perfil antes de qualquer import de config/Django: config
     # importa Celery e pode materializar development por setdefault.
@@ -82,11 +83,31 @@ def main(argumentos=None):
     modo = parser.add_mutually_exclusive_group()
     modo.add_argument("--verificar", action="store_true")
     modo.add_argument("--executar", action="store_true")
+    modo.add_argument("--status", action="store_true", help="Inspeciona só a reserva local, sem settings/rede.")
+    parser.add_argument(
+        "--consultar-http", action="store_true", help="Com --status de API, consulta health/ready locais.",
+    )
+    parser.add_argument(
+        "--diretorio-execucao", type=Path,
+        help="Diretório absoluto compartilhado de locks/estado da topologia local gerenciada.",
+    )
     opcoes = parser.parse_args(argumentos)
+    diretorio = opcoes.diretorio_execucao or DIRETORIO
+    if not diretorio.is_absolute() or ".." in diretorio.parts:
+        parser.error("O diretório de execução deve ser absoluto, sem '..'")
     try:
-        comando = montar_comando(opcoes.servico, opcoes.componente, sys.executable, DIRETORIO)
+        comando = montar_comando(opcoes.servico, opcoes.componente, sys.executable, diretorio)
     except ValueError as exc:
         parser.error(str(exc))
+    if opcoes.consultar_http and (not opcoes.status or opcoes.componente != "api"):
+        parser.error("--consultar-http exige --status de um componente api")
+    if opcoes.status:
+        resultado, codigo = inspecionar_componente(
+            opcoes.servico, opcoes.componente, PERFIS[opcoes.servico], diretorio,
+            consultar_http=opcoes.consultar_http,
+        )
+        print(json.dumps(resultado, ensure_ascii=False, indent=2))
+        return codigo
     modulo = f"config.settings.{PERFIS[opcoes.servico].modulo}"
     if not (opcoes.verificar or opcoes.executar):
         print(json.dumps({"settings": modulo, "argv": comando}, ensure_ascii=False, indent=2))
@@ -110,6 +131,8 @@ def main(argumentos=None):
     print("Configuração local coerente; isto não comprova dependências disponíveis.", flush=True)
     if not opcoes.executar:
         return 0
+    if opcoes.diretorio_execucao:
+        return _executar(comando, f"{opcoes.servico}-{opcoes.componente}", diretorio=diretorio)
     return _executar(comando, f"{opcoes.servico}-{opcoes.componente}")
 
 

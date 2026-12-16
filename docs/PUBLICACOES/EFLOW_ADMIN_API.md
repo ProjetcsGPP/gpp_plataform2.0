@@ -160,3 +160,30 @@ resultados existentes não são recalculados nem sobrescritos.
 Cada reconciliação de uma coleta grava os perfis ausentes e seu evento na mesma
 transação; falha de auditoria desfaz somente essa tentativa. Repetir a operação
 quando os perfis já existem não cria novos resultados ou eventos artificiais.
+
+### 6.1 Inspeção de importação sem conclusão
+
+Após perda do processo, um início confirmado pode continuar
+`EM_PROCESSAMENTO`. O ensaio real de SIGKILL do incremento 31 comprovou essa
+situação e o rollback de linhas/perfis/totais ainda não confirmados. Não há
+novo estado nem recuperação automática. `gerar_resultados_eflow` **não** é
+reprocessamento de CSV: rejeita essa coleta e não a encerra.
+
+Inspeção pelos endpoints autenticados existentes, com suas permissões normais:
+
+1. `GET coletas-eflow/?situacao=EM_PROCESSAMENTO&ordering=iniciada_em`.
+2. `GET coletas-eflow/{uuid}/` para início, competência de vigência, autoria e
+   metadados disponíveis; o CSV não precisa ser exposto na resposta HTTP.
+3. `GET auditoria-eflow/?coleta_id={uuid}&ordering=criado_em` para conferir a
+   existência do início e a ausência de um evento terminal.
+4. Verificar nos processos/logs operacionais se a requisição ainda executa.
+   Ausência de conclusão ou idade da coleta **não comprova** que parou.
+
+Não editar o estado por SQL, fabricar evento terminal ou tentar novamente
+automaticamente. Uma nova importação manual, após diagnóstico do operador,
+cria outro UUID/snapshot e não termina o anterior; esse é o comportamento
+atual, não uma rotina de deduplicação ou reparo. Somente coletas concluídas
+podem ser selecionadas para publicação. A reconciliação formal do registro
+interrompido continua pendente de procedimento próprio, sem usar o comando de
+perfis como atalho. Detalhes e limites na
+[matriz FEC-01](../SHARED/BACKEND_APPLICATION_ISOLATION_FEC01_MATRIX.md#6-queda-real-do-importador-e-flow--incremento-31).

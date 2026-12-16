@@ -1,6 +1,6 @@
 # Rastreabilidade segura das tentativas HTTP rejeitadas
 
-**Estado em 11/12/2026:** incremento 26 de FEC-01, PUB-011/PUB-022.
+**Estado inicial em 11/12/2026:** incremento 26 de FEC-01, PUB-011/PUB-022.
 Implementada trilha técnica no handler DRF compartilhado, com contexto mínimo
 de operação e objeto já localizado. **Não** é nova tabela de auditoria,
 armazenamento consultável de todas as tentativas ou conclusão do gate.
@@ -112,3 +112,70 @@ Não se implementa o futuro Monitor como requisito incidental. FEC-01 mantém
 essa lacuna e FEC-04/FEC-06 continuam responsáveis pelos controles operacionais.
 Provas e verificações da entrega no
 [incremento 26](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#vigésimo-sexto-incremento--contexto-seguro-das-tentativas-rejeitadas-11122026).
+
+## Ampliação pré-DRF — incremento 30, 16/12/2026
+
+Os limites anteriores descrevem o incremento 26. Esta ampliação cobre os
+gates Django abaixo, não todo o tráfego anterior ao DRF:
+
+| Ponto de rejeição | Status/resultado | Ação técnica registrada |
+| --- | --- | --- |
+| Cookie dedicado inválido em `AppContextMiddleware` | `401 / SESSAO_INVALIDA` | `SESSAO_INVALIDA_MIDDLEWARE` |
+| Não autenticado em `AuthorizationMiddleware` | `401 / SESSAO_INVALIDA` | `AUTENTICACAO_OBRIGATORIA` |
+| Sem perfil local | `403 / ACESSO_NEGADO` | `PERFIL_AUSENTE` |
+| Sem perfil requerido pelo caminho | `403 / ACESSO_NEGADO` | `PERFIL_OBRIGATORIO` |
+| Rota remota sem guarda IAM | `503 / IAM_INDISPONIVEL` | `DOMINIO_IAM_VIEW_SEM_GUARD` |
+| CSRF Django de view não DRF | `403 / CSRF_REJEITADO` | `CSRF_DJANGO_REJEITADO` |
+
+A fachada `common.services.rastreabilidade_acesso.registrar_tentativa_pre_drf`
+recebe metadados do gate e reutiliza o emissor DRF: logger `gpp.security` e
+journal opt-in, evento `API_TENTATIVA_REJEITADA`, sem nova versão/tabela.
+`visao` contém a etapa (`AppContextMiddleware`, `AuthorizationMiddleware` ou
+`CsrfViewMiddleware`); `acao` é o código acima. Método/códigos/IDs são
+validados. Permissão, recurso e objeto ainda não estabelecidos ficam
+`indisponivel`; não se resolve view, objeto ou identidade para enriquecer log.
+
+### Propriedade e identidade
+
+- No cookie dedicado, a aplicação vem da constante já escolhida pelo middleware.
+- Nos outros gates, `config.iam_boundary.aplicacao_http_auditoria` usa somente
+  prefixos estáticos delimitados das três apps, `/api/portal/` como `PORTAL`
+  e `/api/accounts/`, `/admin/`, `/interno/iam/` como `IAM`. Não consulta ORM.
+- Header `X-Application-Code`, Host, cookie, corpo e `request.app_context` não
+  substituem essa propriedade. Caminho desconhecido não herda app: pode haver
+  diagnóstico `app=indisponivel`, mas não journal de aplicação presumida.
+- Somente `403` de autorização pode receber o ID já estabelecido pelo fluxo.
+  Sessão inválida, CSRF e falta de guarda registram ator indisponível. O hook
+  CSRF não avalia usuário lazy nem faz consulta adicional.
+- A API pública de Publicações não é mapeada, não herda sessão/IAM/journal e
+  não gera evento de negativa simplesmente por receber cookie ou header.
+
+### Respostas e falhas
+
+JSONs, `401/403/503` e cookies permanecem como antes. O cookie dedicado inválido
+continua removido; indisponibilidade não remove sessão ou repete operação.
+Não mudou política, fallback legado ou materialização de permissões.
+
+`CSRF_FAILURE_VIEW` aponta para `apps.core.csrf.falha_csrf`, que delega à view
+padrão Django e preserva HTML, headers e status. Não reimplementa validação.
+`CSRFCheck`/`FalhaCsrf` do DRF continuam no handler existente, com um único
+evento; não passam pelo hook HTML. Os outros gates retornam antes da view.
+Não se cria middleware que classifique qualquer resposta 403/503 pela aparência.
+
+O autorizador não copia mais caminho/listas de perfis em suas negativas.
+Preservados os prefixos `401_UNAUTHORIZED`, `403_FORBIDDEN`,
+`403_FORBIDDEN_ROLE`; falta de guarda mantém ERROR e o código técnico anterior.
+Falha de logger não impede journal. Falha de disco/construção/adaptador,
+inclusive junto com logger, não muda a negativa nem confirma evidência falsa.
+
+### Limites restantes
+
+Não cobre rejeições no proxy, transporte, todo `400/404/405/429/5xx`, todos os
+logins/decisões IAM, ações locais ou escritores privilegiados. Não é redação
+universal: o logger diagnóstico `django.security.csrf` mantém o comportamento
+padrão Django, inclusive motivo/caminho; o **novo evento seguro** não os copia
+para log/journal. Demais logs existentes precisam de avaliação própria.
+
+Journal continua desativado, sem retenção/expurgo, recuperação de pendentes,
+consulta HTTP, frontend ou Monitor. Provas e demais lacunas no
+[incremento 30](BACKEND_APPLICATION_ISOLATION_E5_MUTACOES.md#trigésimo-incremento--negativas-django-antes-do-drf-16122026).

@@ -73,6 +73,24 @@ não configuração de ambiente institucional.
 
 ## Partida, parada e reinício individuais
 
+**Inspeção acrescentada em 16/12:** o mesmo launcher aceita `--status`
+(reserva local, sem settings/rede) e, para API, `--consultar-http` explícito
+(health/ready do manifesto). Não inicia/encerra componentes nem substitui
+inspeção do worker/fila/Beat. O comando separado `scripts.inspecao_filas`
+acrescenta leitura opt-in das prioridades e `active_queues` do consumidor
+exato, sem app/pool Celery global ou tarefa de negócio. Não prova conclusão,
+in-flight, unicidade de consumidor/Beat ou recuperação funcional.
+Significados, códigos de saída, exemplos, incidente do ensaio e limites em
+[FEC-04/05](BACKEND_APPLICATION_ISOLATION_FEC04_OPERACAO_MINIMA.md).
+O procedimento de partida abaixo permanece sujeito à janela autorizada.
+
+**Supervisão preparada, não ativada:** o launcher aceita ainda
+`--diretorio-execucao /absoluto`, mantendo o padrão anterior quando ausente.
+O [runbook FEC-05](BACKEND_APPLICATION_ISOLATION_FEC05_SUPERVISAO.md) define
+geração das sete unidades de usuário com estado/locks comuns entre checkouts
+cooperantes, inspeção de agendadores e parada graciosa. Não instala serviços,
+troca a entrada da demonstração ou declara unicidade global do Beat.
+
 Antes da ativação: validar gates, inspecionar consumidores/filas e parar
 launcher monolítico e Beat/worker antigos que possam disputar tarefas.
 **Não purgar filas, matar processos por nome ou iniciar dois Beats.** Conferir
@@ -110,8 +128,10 @@ exclusão cega.
 
 **Limite:** lock protege esta entrada no mesmo checkout/diretório de estado.
 Não detecta outro checkout, supervisor, host ou Beat direto/`localhost_dev.sh`.
-Unicidade operacional ainda exige coordenação. A ferramenta não oferece status
-de saúde, supervisão, restart automático, rolling update ou monitor central.
+Unicidade operacional ainda exige coordenação. Desde 16/12 existe a consulta
+pontual de reserva/probes descrita acima, não saúde funcional do worker/Beat.
+A ferramenta não oferece supervisão, restart automático, rolling update ou
+monitor central.
 
 API IAM e Beat são independentes: parar uma não para o outro. Domínios podem
 iniciar antes do IAM, mas operações protegidas respondem `503` até decisão
